@@ -138,6 +138,10 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
     const away = async () => { if (isUp()) adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); return until(isUp, now => !now, 15_000) }
     await away()
     await go(query)
+    // A page that opens just after a keyboard went can still be as small as with it, for a moment.
+    const tall = await until(() => run('return innerHeight / innerWidth'), now => now > 1.5)
+    assert.ok(tall > 1.5, `${tall}`)
+    await until(place, isOn)
     // Also where a computer's keyboard seems to be connected, as with an emulator.
     adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1')
     // A finger on the glass, and not only in the page: the keyboard comes up for nothing less.
