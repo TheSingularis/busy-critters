@@ -81,6 +81,12 @@ describe('in Firefox', { timeout: 120_000 }, () => {
     assert.equal(await until(act, now => now === 'pause'), 'pause')
     assert.equal(await until(() => server.state.closed, now => now > closed), closed + 1)
   })
+  test('a page that is opened while a thread only thinks has its helper', async () => {
+    await driver.get(`${server.url}?early`)
+    assert.equal(await until(act, now => now === 'team'), 'team')
+    await driver.get(server.url)
+    assert.equal(await until(act, now => now === 'idle'), 'idle')
+  })
   // Firefox stops the extension's own script at once, so that one can't clean up. It also starts a new version in open tabs.
   const count = () => driver.executeScript("return document.querySelectorAll('busy-critters').length")
   const starts = async () => {

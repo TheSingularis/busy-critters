@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- A helper stays for as long as its thread works, also while the thread only thinks
+- Helpers are there when you open or reload a project whose threads are already working
+
 ## 0.3.0
 
 - Your critter now follows project chats, their threads and Claude Code on the web, not only ordinary chats
