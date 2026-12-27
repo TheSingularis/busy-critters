@@ -23,11 +23,20 @@
 | Writes a file or an artifact | Changes a line of code |
 | Reads or searches | Follows a highlighted line |
 | Uses the web | Loads a page |
-| Uses subagents | Gets a small helper for each one |
+| Uses subagents, or has project threads at work | Gets a small helper for each one |
+| Messages a subagent | Sends a paper plane, or calls |
+| Messages another thread, or starts one | Hands over a letter through the screen |
+| Hears from another thread | Takes a letter from the screen and reads it |
+| Leaves a command running | Keeps a small terminal beside it |
+| Compacts the conversation | Presses lines of text flat |
+| Asks you something | Waits at the desk |
+| Can't get through | Watches a signal that does not arrive |
 | Finishes | Hops with a few sparks |
 | Is stopped | Waits at the desk |
 | Runs out of usage | Puts on a nightcap and has cocoa |
 | Waits for you | Does one of 24 small idles, then falls asleep |
+
+It follows ordinary chats, project chats and their threads, and Claude Code on the web. With a thread open beside a project's chat, each message box has a critter of its own.
 
 Click your critter and it waves.
 
@@ -83,7 +92,7 @@ You need a Mac with Xcode. Run `npm ci`, `npm run build` and `bash scripts/safar
 
 ## Privacy
 
-The extension reads a copy of the reply stream inside your browser. It uses the event types and the tool names, never the text. It makes no network requests. Its only permission is `storage`, for your settings. See [PRIVACY.md](PRIVACY.md).
+The extension reads a copy of the reply stream inside your browser. It uses the event types, the tool names, and whether a message comes from another thread. It never keeps or passes on the text. It makes no network requests. Its only permission is `storage`, for your settings. See [PRIVACY.md](PRIVACY.md).
 
 ## Development
 
@@ -118,8 +127,11 @@ This repository is a layer on busy-clawd, not a copy of it. The build gets busy-
 | `patches/` | Our changes to its files, one patch for each file |
 | `src/characters.ts` | The characters |
 | `src/skin.ts`, `src/wardrobe.ts` | Take the place of the `pixels` and `wardrobe` modules of busy-clawd |
-| `src/tap.ts` | Reads a copy of the reply stream in the page |
-| `src/brain.ts` | Changes stream events into actions |
+| `src/tap.ts` | Reads a copy of the reply streams and WebSockets in the page |
+| `src/thread.ts` | Follows the messages of a project thread or a Claude Code session |
+| `src/project.ts` | Follows the chat and the threads of a project page |
+| `src/acts.ts` | Says which action goes with each tool |
+| `src/brain.ts` | Changes events into actions |
 | `src/pet.ts` | Draws on a canvas and keeps time |
 | `src/content.ts` | Finds the message box and puts the critter on it |
 | `src/popup.ts` | The settings |
@@ -153,12 +165,22 @@ If a patch does not apply:
 
 ### If claude.ai changes
 
-- **The critter does not appear:** correct `PAGE.input` in `src/content.ts`.
-- **It appears but does not react:** correct `PATH` in `src/tap.ts`. Until then it follows the stop button, `PAGE.stop`.
+- **The critter does not appear:** correct `PAGE.input` in `src/page.ts`.
+- **It appears but does not react:** correct `PATH` in `src/tap.ts`, `src/project.ts` for projects, or `src/thread.ts` for Claude Code. Until then it follows the stop button and the text that grows on the page.
+- **It does the wrong thing for a tool:** correct `src/acts.ts`.
+
+To see what the page receives:
+
+1. Open claude.ai while Claude works.
+2. Open the browser console.
+3. Run `copy(busyCritters())`.
+4. Paste the result into an issue.
+
+The result contains connection addresses without ids, the kinds of events and their field names, the names of tools and connectors, and the labels of the buttons in the message box. It does not contain chat text. Read it before you share it.
 
 ### Not included
 
-The wardrobe of busy-clawd, the letters between sessions, the background terminal and the compaction scene.
+The wardrobe of busy-clawd.
 
 ## Release
 

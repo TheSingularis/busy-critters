@@ -1,4 +1,5 @@
 import { build } from 'esbuild'
+import { createHash } from 'node:crypto'
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { lock, prepare, ROOT, UP, VERSION } from './lib.mjs'
@@ -22,6 +23,7 @@ for (const dir of [dist, dev]) {
   mkdirSync(dir)
 }
 const scripts = await build({ ...shared, format: 'iife', write: false, entryPoints: ['tap', 'content', 'popup'].map(name => join(ROOT, `src/${name}.ts`)), outdir: dist })
+const number = createHash('sha256').update(scripts.outputFiles.map(({ text }) => text).join()).digest('hex').slice(0, 7)
 await build({ ...shared, format: 'iife', entryPoints: [join(ROOT, 'src/gallery.ts')], outdir: dev })
 await build({ ...shared, format: 'esm', entryPoints: [join(ROOT, 'src/testing.ts')], outfile: join(dev, 'testing.mjs') })
 cpSync(join(ROOT, 'src/gallery.html'), join(dev, 'gallery.html'))
@@ -30,7 +32,7 @@ const { manifest_version, name, ...rest } = JSON.parse(readFileSync(join(ROOT, '
 for (const [target, extra] of Object.entries(TARGETS)) {
   const out = join(dist, target)
   cpSync(join(ROOT, 'static'), out, { recursive: true })
-  for (const { path, contents } of scripts.outputFiles) writeFileSync(join(out, path.slice(dist.length + 1)), contents)
+  for (const { path, text } of scripts.outputFiles) writeFileSync(join(out, path.slice(dist.length + 1)), text.replace('__BUILD__', `${VERSION} ${number}`))
   for (const file of ['LICENSE', 'NOTICE.md']) cpSync(join(ROOT, file), join(out, file))
   writeFileSync(join(out, 'manifest.json'), `${JSON.stringify({ manifest_version, name, version: VERSION, ...rest, ...extra }, null, 2)}\n`)
 }

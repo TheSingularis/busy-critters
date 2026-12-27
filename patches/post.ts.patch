@@ -1,0 +1,63 @@
+diff --git a/hooks/post.ts b/hooks/post.ts
+index 8aa25c5..29ec1f7 100644
+--- a/hooks/post.ts
++++ b/hooks/post.ts
+@@ -1,6 +1,6 @@
+ import type { Mail } from '../types'
+ import { isLookingUp } from './clicks'
+-import { ARRIVES, changesHands, COMES, fliesFor, isLetter, landsAt, lastsFor, LEAST_READ, NEXT, opens, opensAt, READING_STILL, READS, stillAt, thrownFrom } from './mail'
++import { ARRIVES, COMES, fliesFor, isLetter, landsAt, lastsFor, LEAST_READ, NEXT, opens, opensAt, READING_STILL, READS, stillAt, thrownFrom } from './mail'
+ import type { Reading, Show } from './mail'
+ import { change, COVER, DUCK, FINISH, FRAMES_PER_TICK, isExpecting, isFinished, isSameSeat, isThrough, LINGER, moveHands, newMini, seatOf } from './motion'
+ import type { Live, Mini } from './motion'
+@@ -191,8 +191,6 @@ const goOn = (live: Live, show: Show): void => {
+ 
+ /** One frame of the message he is at. */
+ const playOn = (live: Live, room: number, show: Show, isStill: boolean): void => {
+-  // Before it has changed hands there is nothing to be read yet, so it doesn't keep him.
+-  if (!isStill && isLetter(show) && live.post.letter?.isBehind === true && show.age < changesHands(show)) show.away ??= 0
+   if (show.away === undefined) goOn(live, show)
+   setMoment(show, isStill)
+   if (isStill) {
+@@ -247,10 +245,9 @@ const cutShort = (live: Live): void => {
+   const spare = LATE + (isDone ? Math.max(0, LINGER - lingered) : 0)
+   if (show !== undefined && show.isOver !== true) {
+     const lasts = isDone && show.way === 'call' && show.isSeen === true && show.isSent !== true ? ARRIVES + READS.face : lastsFor(show) + (show.way === 'plane' ? 0 : COVER * FRAME)
+-    const isOpen = isLetter(show) && show.age >= opens(show)
+-    // One that isn't read yet still has that to come, and one that is open is read before he celebrates.
++    // One that isn't read yet still has that to come, and any letter is read before he celebrates.
+     const toRead = isLetter(show) && show.age <= opens(show) ? Math.max(0, LEAST_READ - (show.read ?? 0)) : 0
+-    if (lasts - show.age + toRead > spare && !(isDone && isOpen)) show.away ??= 0
++    if (lasts - show.age + toRead > spare && !(isDone && isLetter(show))) show.away ??= 0
+   }
+   planes.forEach(plane => {
+     if (!isDone || opensAt(plane) + READS.page - plane.t > spare) plane.fallen ??= 0
+@@ -258,22 +255,24 @@ const cutShort = (live: Live): void => {
+   post.goingTo = wanted
+ }
+ 
++/** Whether it is a letter from the very end of a response. He sees to that at his desk before he celebrates. */
++const isLast = ({ wanted, scene, swap }: Live, mail: Mail): boolean =>
++  wanted === 'done' && isForSession(mail) && swap === undefined && seatOf(scene, 0) !== -1
++
+ /** One frame of all that goes between him and the others. It comes before the frame's own moving about. */
+ export const deliver = (live: Live, room: number, isStill: boolean): void => {
+   const { post } = live
+   takeIn(live)
+   follow(live)
+   gather(live)
+-  const isGoing = mustGo(live)
++  const isGoing = mustGo(live) && !post.waiting.some(({ mail }) => isLast(live, mail))
+   if (!isGoing) delete post.goingTo
+   else if (post.goingTo !== live.wanted) cutShort(live)
+   // Once he is on his way up from his desk, or off to something else, what he had to send is as good as sent.
+   const willSit = live.wanted === 'think' || isScreenAct(live.wanted)
+   post.waiting = post.waiting.filter(one => {
+     one.age += FRAME
+-    // Nor does he begin with a letter that Claude is done with already.
+-    if (isForSession(one.mail) && post.letter?.isBehind === true) return false
+-    if (one.age <= STALE && (willSit || one.mail.way === 'in')) return true
++    if (one.age <= STALE && (willSit || one.mail.way === 'in' || isLast(live, one.mail))) return true
+     arrive(live, room, one.mail.to, 'nod')
+     return false
+   })

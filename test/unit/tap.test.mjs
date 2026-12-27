@@ -6,19 +6,26 @@ import vm from 'node:vm'
 
 const code = readFileSync(new URL('../../dist/chromium/tap.js', import.meta.url), 'utf8')
 const COMPLETION = '/api/organizations/o/chat_conversations/c/completion'
-const page = answer => {
+/** Keeps what is asked of it to be told. */
+class Socket extends EventTarget {
+  heard = []
+  addEventListener(name) { this.heard.push(name) }
+}
+const page = (answer, before) => {
   const told = []
   const [window, messages] = [new EventTarget(), new EventTarget()]
-  const left = [{ remove: () => left.pop() }]
+  const left = [{ style: { display: 'none' }, dataset: {}, remove: () => left.pop() }]
   const ticks = new Set()
   Object.assign(window, {
     fetch: answer,
+    WebSocket: Socket,
     postMessage: data => told.push(structuredClone(data)),
     addEventListener: (name, listen, options) => (name === 'message' ? messages.addEventListener(name, ({ detail }) => listen({ source: window, data: detail }), options) : EventTarget.prototype.addEventListener.call(window, name, listen, options)),
   })
+  before?.(window)
   vm.runInNewContext(code, {
-    window, location: { origin: 'https://claude.ai', href: 'https://claude.ai/new' }, document: { querySelectorAll: () => [...left] },
-    Request, URL, TextDecoder, Proxy, Reflect, Event, AbortController, setInterval: tick => (ticks.add(tick), tick), clearInterval: tick => ticks.delete(tick),
+    window, location: { origin: 'https://claude.ai', href: 'https://claude.ai/new', pathname: '/new' }, document: { querySelectorAll: name => (name === 'busy-critters' ? [...left] : []) },
+    Request, URL, TextDecoder, Proxy, Reflect, performance, setTimeout, clearTimeout, Event, AbortController, setInterval: tick => (ticks.add(tick), tick), clearInterval: tick => ticks.delete(tick),
   })
   return { window, told, left, ticks, tick: () => ticks.forEach(one => one()), news: () => told.map(({ news }) => news), say: data => messages.dispatchEvent(new CustomEvent('message', { detail: data })), post: (path = COMPLETION, init) => window.fetch(path, { method: 'POST', ...init }) }
 }
@@ -118,6 +125,46 @@ describe('the page script', () => {
     await later()
     assert.deepEqual([other.told.length, answer.news().length], [0, 6])
   })
+  describe("a project's page", () => {
+    const of = (root, more) => ({ session_id: 'x', thread_root_id: root, at: 'x', ...more })
+    const line = (name, data) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`
+    const works = line('session_activity', of(null, { working: true }))
+    /** Connections that stay open until the test is over. */
+    const connect = async count => {
+      const [ways, cancelled] = [[], []]
+      const { window, news } = page(async () => new Response(new ReadableStream({ start: way => void ways.push(way), cancel: () => void cancelled.push(1) }), { headers: { 'content-type': 'text/event-stream' } }))
+      for (let i = 0; i < count; i++) void (await window.fetch(`/v1/code/channels/chan_1/messages/stream${i > 0 ? '?view=PRIVATE' : ''}`)).body.cancel()
+      return { news, cancelled, report: () => window.busyCritters(), send: async (i, text) => { ways[i].enqueue(new TextEncoder().encode(text)); await later(10) } }
+    }
+    const shapes = { list: [{ tool_use_id: 'a', name: 'Bash', input: 'PRIVATE' }], names: ['Bash'], byId: { a: { tool_name: 'Bash' } }, nested: [{ id: 'a', tool: { name: 'Bash' } }], words: [{ id: 'a', label: 'Ran a PRIVATE command' }] }
+    for (const [what, tools] of Object.entries(shapes)) test(`its tools go all the way, and into the report, as ${what}`, async () => {
+      const { news, send, report } = await connect(1)
+      await send(0, works + line('session_recent_tools', of(null, { tools })))
+      assert.deepEqual(news().map(({ k, name }) => [k, name]), [['start', undefined], ['tool', 'Bash']])
+      assert.match(report(), /session_recent_tools chat [[{]/)
+      assert.doesNotMatch(report(), /PRIVATE|FAILED/)
+    })
+    test('an older connection is still heard when there is another to the same address', async () => {
+      const { news, send, report } = await connect(2)
+      await send(0, works)
+      await send(1, works)
+      await send(0, line('session_recent_tools', of(null, { tools: shapes.list })))
+      assert.deepEqual(news().map(({ k }) => k), ['start', 'tool'])
+      assert.match(report(), /opened with view, 2 at once/)
+    })
+    test('but not without end', async () => {
+      const { cancelled, send } = await connect(5)
+      for (let i = 0; i < 5; i++) await send(i, works)
+      assert.equal(cancelled.length, 2)
+    })
+    test('a note that goes wrong is in the report, and the next one is heard', async () => {
+      const { news, send, report } = await connect(1)
+      await send(0, works + line('session_recent_tools', of(null, { tools: [{ tool_use_id: 'a', name: 'Bash', status: 'x' }], text: 1 })) + 'event: odd\ndata: {PRIVATE\n\n' + line('session_activity', of(null, { working: false })))
+      assert.equal(news().at(-1).k, 'end')
+      assert.match(report(), /odd \(not JSON\)/)
+      assert.doesNotMatch(report(), /PRIVATE/)
+    })
+  })
   test('lets go of a stream when it is told to, so that the request can close', async () => {
     let isClosed = false
     const { news, post, say } = page(async () => stream(WHOLE.slice(0, 2), () => { isClosed = true }))
@@ -126,7 +173,7 @@ describe('the page script', () => {
     void got.body.cancel()
     await later()
     assert.equal(isClosed, false)
-    say({ from: 'busy-critters-back', letGo: [1, 99] })
+    say({ from: 'busy-critters-back-2', letGo: [1, 99] })
     await later()
     assert.equal(isClosed, true)
     assert.equal(news().at(-1).k, 'end')
@@ -149,6 +196,27 @@ describe('the page script', () => {
       await post()
       await later()
       assert.deepEqual(told, [])
+    })
+    test('gives back the other ways to connect too, and is silent in those the page has kept', () => {
+      const { window, tick } = page(async () => stream(WHOLE))
+      assert.equal(typeof window.busyCritters, 'function')
+      const kept = window.WebSocket
+      removed(window, tick)
+      assert.equal(window.WebSocket, Socket)
+      assert.equal(window.busyCritters, undefined)
+      const socket = new kept('wss://claude.ai/v1/sessions/ws/session_1/subscribe')
+      assert.ok(socket instanceof Socket)
+      assert.deepEqual(socket.heard, [])
+    })
+    test('lets go of a project page too', async () => {
+      let isCancelled = false
+      const { window, ticks, tick } = page(async () => stream([`data: ${JSON.stringify({ session_id: 'x', thread_root_id: null, working: true })}\n\n`], () => { isCancelled = true }))
+      void (await window.fetch('/v1/code/channels/chan_1/messages/stream')).body.cancel()
+      await later()
+      assert.equal(ticks.size, 2)
+      removed(window, tick)
+      await later()
+      assert.deepEqual([isCancelled, ticks.size], [true, 0])
     })
     test('is silent inside what the page has wrapped around it, and gives back the response', async () => {
       const original = stream(WHOLE)
@@ -175,6 +243,17 @@ describe('the page script', () => {
       const { left, ticks, tick } = page(async () => stream(WHOLE))
       for (let i = 0; i < 50; i++) tick()
       assert.deepEqual([left.length, ticks.size], [1, 1])
+    })
+    test('starts beside an older one that left a report which can\'t be replaced', async () => {
+      const { window, news, post } = page(async () => stream(WHOLE), window => Object.defineProperty(window, 'busyCritters', { value: () => 'old' }))
+      await post()
+      await later()
+      assert.deepEqual(news().map(({ k }) => k), KINDS)
+      assert.equal(window.busyCritters(), 'old')
+    })
+    test('the report says which build it is from', () => {
+      const { window } = page(async () => stream(WHOLE))
+      assert.match(JSON.parse(window.busyCritters()).build, /^\d+\.\d+\.\d+ [0-9a-f]{7}$/)
     })
     test('makes way for a newer one at once', () => {
       const fetch = async () => stream(WHOLE)

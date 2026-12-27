@@ -33,7 +33,7 @@ for (const [i, { id, name }] of CHARACTERS.entries()) test(`${name} lives throug
   const { brain, run, click, random } = session(i + 1)
   let stream = 0
   let isOpen = false
-  const tools = ['web_search', 'bash_tool', 'create_file', 'view', 'Agent', 'image_search']
+  const tools = ['mcp__hearthbot__message_thread', 'SendMessage', 'AskUserQuestion', 'web_search', 'bash_tool', 'create_file', 'view', 'Agent', 'image_search']
   for (let n = 0; n < 60; n++) {
     const p = random()
     if (!isOpen) {
@@ -41,17 +41,57 @@ for (const [i, { id, name }] of CHARACTERS.entries()) test(`${name} lives throug
       isOpen = true
     } else if (p < 0.2) brain.hear({ k: 'thinking', id: stream })
     else if (p < 0.4) brain.hear({ k: 'text', id: stream })
-    else if (p < 0.7) brain.hear({ k: 'tool', id: stream, tool: `${n % 4}`, name: tools[Math.floor(random() * tools.length)] })
+    else if (p < 0.7) brain.hear({ k: 'tool', id: stream, tool: `${n % 4}`, name: tools[Math.floor(random() * tools.length)], named: 'agent', to: random() < 0.5 ? 'agent' : 'thread' })
     else if (p < 0.88) brain.hear({ k: 'result', id: stream, tool: `${n % 4}`, isBad: random() < 0.3 })
     else {
       brain.hear({ k: 'end', id: stream, how: ['done', 'cut', 'error', 'limit', 'offline'][Math.floor(random() * 5)] })
       isOpen = false
     }
+    const q = random()
+    if (q < 0.08) brain.hear({ k: 'letter', id: stream })
+    else if (q < 0.14) brain.hear({ k: 'compact', id: stream })
+    else if (q < 0.2) brain.hear({ k: 'compacted', id: stream, isGood: random() < 0.5 })
+    else if (q < 0.26) brain.hear({ k: ['wait', 'stuck', 'limit'][n % 3], id: stream })
+    else if (q < 0.34) brain.hear({ k: 'left', id: stream, task: `task ${n % 3}`, what: n % 2 ? 'shell' : 'agent' })
+    else if (q < 0.42) brain.hear({ k: 'ended', id: stream, task: `task ${n % 3}`, how: ['completed', 'failed', 'stopped'][n % 3] })
     if (random() < 0.3) click(random() * 172, random() * 48)
     run(Math.floor(random() * 120))
   }
 })
 
+describe('letters', () => {
+  for (const [way, news] of Object.entries({
+    out: [{ k: 'tool', tool: 'a', name: 'mcp__hearthbot__message_thread' }, { k: 'result', tool: 'a', isBad: false }],
+    in: [{ k: 'letter' }],
+  })) test(`one that goes ${way} is played, and put away`, () => {
+    become('calico')
+    const { brain, run, live } = session(3)
+    run(120)
+    for (const one of [{ k: 'start', isLong: true }, { k: 'tool', tool: 'r', name: 'Read' }]) brain.hear({ id: 1, ...one })
+    run(90)
+    brain.hear({ id: 1, k: 'result', tool: 'r', isBad: false })
+    news.forEach(one => brain.hear({ id: 1, ...one }))
+    run(45)
+    assert.deepEqual([live().show?.isGetting, live().show?.to], [way === 'in', undefined])
+    brain.hear({ id: 1, k: 'text' })
+    run(400)
+    assert.deepEqual([live().show, live().scene], [undefined, 'reply'])
+  })
+  test('one to a helper reaches it', () => {
+    become('calico')
+    const { brain, run, live } = session(3)
+    run(120)
+    for (const one of [{ k: 'start', isLong: true }, { k: 'tool', tool: 'a', name: 'Agent', named: 'mini' }, { k: 'left', task: 'x', what: 'agent', tool: 'a' }, { k: 'result', tool: 'a', isBad: false }]) brain.hear({ id: 1, ...one })
+    run(120)
+    for (const one of [{ k: 'tool', tool: 'm', name: 'SendMessage', to: 'mini' }, { k: 'result', tool: 'm', isBad: false }]) brain.hear({ id: 1, ...one })
+    let wasRead = false
+    for (let i = 0; i < 150; i++) {
+      run(1)
+      wasRead ||= live().helpers[0]?.reads !== undefined
+    }
+    assert.ok(wasRead)
+  })
+})
 describe('timing', () => {
   test('he reaches each scene, and stands about again after it', () => {
     become('tabby')

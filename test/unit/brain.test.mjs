@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { actFor, Brain } from '../../dist-dev/testing.mjs'
+import { actFor, Brain, isLetter } from '../../dist-dev/testing.mjs'
 
 const play = () => {
   const acts = []
@@ -64,7 +64,109 @@ describe('following a stream', () => {
   })
 })
 
+describe('threads', () => {
+  const long = { k: 'start', isLong: true }
+  const use = (tool, name, more) => ({ k: 'tool', tool, name, ...more })
+  const ok = tool => ({ k: 'result', tool, isBad: false })
+  test('a message to another thread goes out as a letter, once it has gone through', () => {
+    for (const name of ['mcp__hearthbot__message_thread', 'mcp__hearthbot__message_coordinator', 'mcp__hearthbot__start_thread', 'mcp__claude-code-remote__send_message', 'SendMessage']) {
+      const { brain, hear } = play()
+      hear(long, use('a', name))
+      assert.deepEqual([brain.now().act, brain.now().mail], ['reply', undefined], name)
+      hear(ok('a'))
+      assert.deepEqual([brain.now().act, brain.now().mail], ['think', [{ id: 1, way: 'out' }]], name)
+    }
+  })
+  test('one that did not go through is no letter', () => {
+    const { brain, hear } = play()
+    hear(long, use('a', 'SendMessage'), { k: 'result', tool: 'a', isBad: true })
+    assert.equal(brain.now().mail, undefined)
+  })
+  test('a message to an agent of its own goes to that helper, by name or task', () => {
+    const { brain, hear } = play()
+    hear(long, use('a', 'Agent', { named: 'first' }), { k: 'left', task: 'x', what: 'agent', tool: 'a' }, ok('a'), use('b', 'Agent', { named: 'second' }), { k: 'left', task: 'y', what: 'agent', tool: 'b' }, ok('b'))
+    hear(use('c', 'SendMessage', { to: 'second' }), ok('c'), use('d', 'SendMessage', { to: 'x' }), ok('d'), use('e', 'SendMessage', { to: 'someone else' }), ok('e'))
+    assert.deepEqual(brain.now().mail, [{ id: 1, way: 'out', to: 1 }, { id: 2, way: 'out', to: 0 }, { id: 3, way: 'out' }])
+  })
+  test('a letter that comes in is read at the desk, at once or as the next answer starts', () => {
+    const { brain, hear } = play()
+    hear({ k: 'letter' })
+    assert.equal(brain.now().mail, undefined)
+    hear(long)
+    assert.deepEqual([brain.now().act, brain.now().mail], ['think', [{ id: 1, way: 'in' }]])
+    hear({ k: 'letter' })
+    assert.equal(brain.now().mail.length, 2)
+  })
+  test('an agent in the background stays after the answer, until it is done', () => {
+    const { brain, hear } = play()
+    hear(long, use('a', 'Agent'), { k: 'left', task: 'x', what: 'agent', tool: 'a' }, ok('a'))
+    assert.deepEqual([brain.now().act, brain.now().helpers], ['think', [0]])
+    hear({ k: 'end', how: 'done' })
+    assert.deepEqual([brain.now().act, brain.now().helpers], ['team', [0]])
+    hear({ k: 'ended', task: 'x', how: 'failed' })
+    assert.deepEqual([brain.now().act, brain.now().helpers, brain.now().cut], ['idle', [], [{ id: 0, how: 'failed' }]])
+  })
+  test('a command in the background is there until the last of them ends', () => {
+    const { brain, hear } = play()
+    hear(long, { k: 'left', task: 'x', what: 'shell' }, { k: 'left', task: 'y', what: 'shell' }, { k: 'end', how: 'done' }, { k: 'ended', task: 'x', how: 'failed' })
+    assert.deepEqual([brain.now().shell, brain.now().act], ['running', 'done'])
+    hear({ k: 'ended', task: 'y', how: 'completed' })
+    assert.equal(brain.now().shell, 'completed')
+  })
+  test('compaction, during an answer and between two', () => {
+    const { brain, acts, hear } = play()
+    hear({ k: 'compact' }, { k: 'compacted', isGood: false }, long, { k: 'text' }, { k: 'compact' }, { k: 'compacted', isGood: true })
+    assert.deepEqual(acts, ['compact', 'idle', 'ponder', 'reply', 'compact', 'think'])
+    assert.equal(brain.now().isCompacted, true)
+  })
+  test('it waits for the person, and for the connection', () => {
+    const { acts, hear } = play()
+    hear(long, use('a', 'Bash'), { k: 'wait' }, { k: 'thinking' }, { k: 'stuck' }, ok('a'), use('q', 'AskUserQuestion'))
+    assert.deepEqual(acts, ['ponder', 'command', 'pause', 'command', 'stuck', 'think', 'pause'])
+  })
+  test('the stop button gives way to another while someone types, which ends nothing', () => {
+    const { brain, acts, hear } = play()
+    hear(long, { k: 'text' })
+    assert.deepEqual([brain.look(true, true, 0), brain.look(false, false, 500), brain.look(false, false, 5000)], [[], [], []])
+    assert.equal(acts.at(-1), 'reply')
+  })
+  test('words that grow on the page are a reply, when nothing else is told', () => {
+    const { brain, acts, hear } = play()
+    hear(long)
+    for (const [isWriting, at] of [[false, 0], [true, 400], [false, 3000]]) brain.look(true, isWriting, at)
+    assert.deepEqual(acts, ['ponder', 'reply', 'think'])
+  })
+  test('a stop button that is slow to go starts nothing new', () => {
+    const { brain, acts, hear } = play()
+    brain.look(true, false, 0)
+    hear(long, { k: 'text' })
+    brain.look(true, false, 5000)
+    hear({ k: 'end', how: 'done' })
+    brain.look(true, false, 5400)
+    brain.look(false, false, 5800)
+    assert.equal(acts.at(-1), 'done')
+  })
+  test('one that ended long ago is not celebrated', () => {
+    const { acts, hear } = play()
+    hear(long, { k: 'text' }, { k: 'end', how: 'old' })
+    assert.equal(acts.at(-1), 'idle')
+  })
+})
+
 describe('tools', () => {
+  /** Real names, from claude.ai chats, Claude Code on the web, projects and connectors. */
+  const real = {
+    code: 'Edit Write NotebookEdit Artifact propose_skills present_files show_widget places_map_display_v0 recipe_display_v0 memory_user_edits mcp__Claude_Docs__batch mcp__Claude_Docs__update mcp__claude-artifacts__publish_files mcp__Google_Drive__update_file mcp__Google_Sheets__append_values mcp__gitlab__add_commit mcp__memory__memory_write mcp__Todoist__add-tasks mcp__Fastmail__create_event',
+    command: 'Bash PowerShell Monitor TaskStop CronCreate RemoteTrigger mcp__claude-code-remote__add_repo mcp__claude-code-remote__create_trigger mcp__Spotify__start_playback mcp__Unraid_MCP__unraid',
+    read: 'Read Grep Glob LSP Skill ToolSearch ListAgents recent_chats weather_fetch places_search fetch_sports_data mcp__hearthbot__list_threads mcp__hearthbot__read_project_chat mcp__claude-code-remote__list_events mcp__claude-artifacts__guide mcp__memory__memory_read mcp__Todoist__user-info',
+    reply: 'PushNotification ReportFindings SendMessage message_compose_v1 mcp__hearthbot__post_message mcp__hearthbot__post_widget mcp__hearthbot__message_thread mcp__hearthbot__start_thread mcp__hearthbot__request_decision mcp__Fastmail__draft_email mcp__OpenMail__send_message mcp__Todoist__add-comments',
+    web: 'WebFetch WebSearch launch_extended_search_task mcp__claude-in-chrome__computer mcp__claude-in-chrome__navigate',
+    pause: 'AskUserQuestion ExitPlanMode ask_user_input_v0',
+    team: 'Agent Task Workflow',
+    undefined: 'TodoWrite TaskCreate TaskUpdate TeamCreate suggest_connectors end_conversation mcp__hearthbot__react mcp__hearthbot__update_progress_checklist mcp__hearthbot__no_reply_needed mcp__hearthbot__set_thread_resolved',
+  }
+  for (const [act, names] of Object.entries(real)) test(`which are ${act}`, () => assert.deepEqual(names.split(' ').filter(name => String(actFor(name)) !== act), []))
+  test('mail to a person is no letter to a thread', () => assert.deepEqual(['mcp__OpenMail__send_message', 'mcp__Fastmail__send_email', 'mcp__hearthbot__post_message'].filter(isLetter), []))
   const kinds = { artifacts: 'code', create_file: 'code', str_replace: 'code', bash_tool: 'command', view: 'read', web_fetch: 'web', web_search: 'web', image_search: 'web', conversation_search: 'read', Agent: 'team', some_new_tool: 'command' }
   for (const [tool, act] of Object.entries(kinds)) test(`${tool} is ${act}`, () => assert.equal(actFor(tool), act))
 })
@@ -87,6 +189,39 @@ describe('going by the page', () => {
     const { brain, acts } = play()
     for (const [isBusy, isWriting, at] of [[true, false, 0], [true, false, 1300], [true, true, 1700], [false, false, 3000], [false, false, 4300]]) brain.look(isBusy, isWriting, at)
     assert.deepEqual(acts, ['ponder', 'reply', 'done'])
+  })
+  test('it goes back to thinking when the words stop', () => {
+    const { brain, acts } = play()
+    for (const [isWriting, at] of [[false, 0], [false, 1300], [true, 1700], [false, 5000]]) brain.look(true, isWriting, at)
+    assert.deepEqual(acts, ['ponder', 'reply', 'think'])
+  })
+  test('typing hides the stop button, which stops nothing', () => {
+    for (const isStream of [true, false]) {
+      const { brain, acts, hear } = play()
+      if (isStream) hear({ k: 'start' }, { k: 'text' })
+      const look = (...all) => assert.deepEqual(brain.look(...all), [])
+      for (const at of [0, 1300, 1700]) look(true, true, at)
+      for (const [at, draft] of [[2100, 1], [2500, 4], [9000, 4], [60_000, 30]]) look(false, true, at, draft)
+      assert.equal(acts.at(-1), 'reply')
+      // Sent, or taken back, and the stop button is there again.
+      for (const at of [60_400, 62_000]) look(true, true, at)
+      assert.equal(acts.at(-1), 'reply')
+    }
+  })
+  test('a draft that was there before hides nothing', () => {
+    const { brain, acts, hear } = play()
+    hear({ k: 'start' }, { k: 'text' })
+    brain.look(true, true, 0, 9)
+    brain.look(false, false, 5000, 9)
+    assert.deepEqual(brain.look(false, false, 6300, 9), [1])
+    assert.equal(acts.at(-1), 'pause')
+  })
+  test('by the page alone, a draft is no reason to go on for ever', () => {
+    const { brain, acts } = play()
+    for (const [isBusy, at, draft] of [[true, 0, 0], [true, 1300, 0], [false, 1700, 3], [false, 100_000, 3]]) brain.look(isBusy, false, at, draft)
+    assert.equal(acts.at(-1), 'ponder')
+    brain.look(false, false, 122_000, 3)
+    assert.equal(acts.at(-1), 'done')
   })
   test('a stop button that only flickers is nothing', () => {
     const { brain, acts } = play()

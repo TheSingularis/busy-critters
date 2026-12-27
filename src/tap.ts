@@ -1,41 +1,144 @@
 /**
- * Runs in the page itself, before claude.ai's own code. Reads a copy of the reply stream and passes on what kind of thing
- * is happening. No text leaves this file, nothing is sent anywhere, and the page always gets its own response untouched.
+ * Runs in the page itself, before claude.ai's own code. Reads a copy of what the page is sent about Claude's answers and
+ * passes on what kind of thing is happening. No text leaves this file, nothing is sent anywhere, and the page always gets
+ * its own responses untouched.
+ *
+ * An ordinary chat streams one answer for each request. A thread of a project or of Claude Code has one stream, or one
+ * WebSocket, for all of its answers: `thread.ts` follows those. A project's page has one stream for its chat and all of its
+ * threads, which `project.ts` follows.
  */
-import type { News } from './brain'
-import { clear, isAnswered, takeOver } from './life'
+import { BACK, clear, HOST, isAnswered, NEWS, takeOver } from './life'
+import { newsOf } from './news'
+import type { News } from './news'
+import { Project } from './project'
+import { Thread } from './thread'
 
-const FROM = 'busy-critters'
+/** The version and a number made from the code itself. `scripts/build.mjs` puts it in. */
+const BUILD = '__BUILD__'
 const PATH = /\/(retry_)?completion$/
+/** Threads whose streams are read at once. The page may have let go of an older one without a word. */
+const MOST_THREADS = 6
 let last = 0
 const readers = new Map<number, ReadableStreamDefaultReader<Uint8Array>>()
 const life = new AbortController()
 const { signal } = life
+/** The last things that were told, and when, for `busyCritters()`. */
+const told: string[] = []
 const tell = (news: News): void => {
-  if (!signal.aborted) window.postMessage({ from: FROM, news }, location.origin)
+  if (signal.aborted) return
+  const more = 'name' in news ? news.name : 'how' in news ? news.how : 'what' in news ? news.what : 'to' in news ? 'to' : ''
+  told.push(`${Math.round(performance.now() / 1000)}s ${news.isBeside ? 'beside ' : ''}${news.k} ${more}`.trim())
+  if (told.length > 60) told.shift()
+  window.postMessage({ from: NEWS, news }, location.origin)
 }
 
-/** One event of the stream, by its type alone. */
-const newsOf = (id: number, event: any): News | undefined => {
-  if (event?.type !== 'content_block_start') return undefined
-  const { type, id: tool, name, tool_use_id: of, is_error: isBad } = event.content_block ?? {}
-  if (type === 'thinking' || type === 'redacted_thinking') return { k: 'thinking', id }
-  if (type === 'text') return { k: 'text', id }
-  if (typeof type !== 'string') return undefined
-  if (type.endsWith('tool_result')) return { k: 'result', id, tool: String(of), isBad: isBad === true }
-  if (type.endsWith('tool_use')) return { k: 'tool', id, tool: String(tool), name: String(name) }
+const urlOf = (input: unknown): URL | undefined => {
+  try {
+    return new URL(input instanceof Request ? input.url : String(input), location.href)
+  } catch {
+    return undefined
+  }
+}
+const isTheirs = ({ hostname }: URL): boolean => /(^|\.)(claude\.ai|claude\.com|anthropic\.com)$/.test(hostname)
 
-  return undefined
+/** What came through each connection, by kind and number alone, for `busyCritters()`. */
+const seen = new Map<string, Record<string, number>>()
+/** An address without anything that says whose it is. */
+const plain = (path: string): string => path.replace(/[^/]*\d[^/]*|[^/]{25,}/g, part => (/^v\d$/.test(part) ? part : ':id'))
+const note = (how: string, url: URL, kind: string): void => {
+  // Connectors' own, which say nothing of any chat.
+  if (/\/mcp\//.test(url.pathname)) return
+  const key = `${how} ${url.hostname}${plain(url.pathname)}`
+  const kinds = seen.get(key) ?? {}
+  if (seen.size < 80) seen.set(key, kinds)
+  if (kind in kinds || Object.keys(kinds).length < 40) kinds[kind] = (kinds[kind] ?? 0) + 1
+}
+/** Words that only ever say what kind of thing something is. */
+const KINDS = /^(type|kind|tool|tool_name|status|state|reason|direction)$/
+/** What something is made of: the names of its fields and what kind of value each has, but no value that anyone wrote. */
+const shapeOf = (value: unknown, key = '', isTool = false, depth = 0): string => {
+  if (Array.isArray(value)) return `[${value.slice(-3).map(one => shapeOf(one, key === 'tools' ? 'tool' : '', key === 'tools', depth + 1)).join()}]`
+  if (typeof value === 'string') {
+    if ((KINDS.test(key) || (isTool && key === 'name')) && /^[\w.:-]{1,60}$/.test(value)) return `'${value}'`
+    return value === '' ? "''" : 'text'
+  }
+  if (typeof value !== 'object' || value === null) return typeof value === 'number' ? 'number' : String(value)
+  if (depth > 4) return '{…}'
+
+  return `{${Object.entries(value).slice(0, 40).map(([name, one]) => `${/^[a-z_]{1,40}$/i.test(name) ? name : ':id'}:${shapeOf(one, name, isTool, depth + 1)}`).join()}}`
+}
+const kindOf = (event: any): string => {
+  const inner = event?.payload ?? event?.data ?? event?.event
+  const names = [event?.type ?? event?.event_type, event?.subtype, inner?.type, inner?.subtype].filter(name => typeof name === 'string' && /^[\w.:-]{1,60}$/.test(name))
+
+  return names.length > 0 ? names.join(' ') : `{${Object.keys(event ?? {}).filter(key => /^[a-z_]{1,40}$/i.test(key)).slice(0, 8).join()}}`
+}
+/** A project's note: its name, whose it is, and what its tools look like. */
+const noteOf = (event: any): string => {
+  const root = event?.thread_root_id
+  const whose = root === undefined ? '' : root === null || root === '' ? ' chat' : root === threadHere() ? ' open' : ' other'
+  const more = 'tools' in Object(event) ? ` ${shapeOf(Array.isArray(event.tools) ? event.tools.slice(-1) : event.tools, 'tools')}` : 'working' in Object(event) ? ` ${shapeOf(event.working)} ${shapeOf(event.reason, 'reason')}` : typeof event?.body === 'string' && event.body.startsWith('{') ? ` ${/"kind":"(\w+)"/.exec(event.body)?.[1]} ${/"direction":"(\w+)"/.exec(event.body)?.[1] ?? ''}` : ''
+
+  return `${whose}${more}`.slice(0, 500)
 }
 
-const follow = async (id: number, copy: Response, isKnown: boolean): Promise<void> => {
+/** Each thread by its id, or else its address, so that it stays the same one when the page connects again. */
+const nameOf = ({ pathname }: URL): string => /\/(?:session|cse|ses)_(\w+)/.exec(pathname)?.[1] ?? pathname
+const threads = new Map<string, Thread>()
+const threadAt = (url: URL): Thread => {
+  const known = threads.get(nameOf(url))
+  if (known !== undefined) return known
+  const thread = new Thread(++last, tell)
+  threads.set(nameOf(url), thread)
+
+  return thread
+}
+/** The thread that a project's page shows, which its address names. */
+const threadHere = (): string | undefined => /\bcmsg_\w+/.exec(location.href)?.[0]
+const projects = new Map<string, Project>()
+const projectAt = ({ pathname }: URL): Project => {
+  const known = projects.get(pathname)
+  if (known !== undefined) return known
+  const project = new Project(++last, ++last, tell, threadHere)
+  projects.set(pathname, project)
+  const looking = setInterval(() => project.look(), 500)
+  signal.addEventListener('abort', () => clearInterval(looking))
+
+  return project
+}
+const CHANNEL = /\/channels\/[^/]+\/messages\/stream$/
+
+type Reading = { path: string; reader: ReadableStreamDefaultReader<Uint8Array>; thread: Thread | Project }
+/** The connections that are being read, the oldest first. */
+let readings: Reading[] = []
+const isRead = (path: string): boolean => readings.some(one => one.path === path)
+const letGoOf = (one: Reading): void => {
+  readings = readings.filter(other => other !== one)
+  void one.reader.cancel().catch(() => undefined)
+  if (!isRead(one.path)) one.thread.close()
+}
+/** A project's page may have more than one connection to the same address at once, and each may be told other things. */
+const MOST_ALIKE = 3
+const readThread = (path: string, reader: Reading['reader'], thread: Reading['thread']): void => {
+  if (!isRead(path)) thread.open()
+  readings.push({ path, reader, thread })
+  const alike = readings.filter(one => one.path === path)
+  if (alike.length > (thread instanceof Project ? MOST_ALIKE : 1)) letGoOf(alike[0]!)
+  if (readings.length > MOST_THREADS) letGoOf(readings[0]!)
+}
+/** What went wrong here while a note was read. The report has it, as the page must not notice. */
+const wrong = (url: URL, name: string, error: unknown): void => note('stream', url, `${name.trim()} FAILED ${String(error).slice(0, 160)}`)
+
+const follow = async (id: number, url: URL, copy: Response, isKnown: boolean): Promise<void> => {
   const reader = copy.body?.getReader()
   if (reader === undefined) return
   readers.set(id, reader)
   const decoder = new TextDecoder()
   let rest = ''
   let isStarted = isKnown
+  let thread: Thread | Project | undefined
   let how: Extract<News, { k: 'end' }>['how'] = 'cut'
+  let name = ''
   try {
     for (;;) {
       const { done, value } = await reader.read()
@@ -43,15 +146,41 @@ const follow = async (id: number, copy: Response, isKnown: boolean): Promise<voi
       const lines = (rest + decoder.decode(value, { stream: true })).split(/\r\n|\n|\r/)
       rest = lines.pop() ?? ''
       for (const line of lines) {
+        if (line.startsWith('event:')) name = `${line.slice(6).trim().slice(0, 40)} `
         if (!line.startsWith('data:')) continue
         // Words of the answer make up nearly all of it, and don't matter here.
-        if (line.includes('"content_block_delta"')) continue
+        if (thread === undefined && line.includes('"content_block_delta"')) continue
         let event: any
         try {
           event = JSON.parse(line.slice(5))
         } catch {
+          note('stream', url, `${name}(not JSON)`)
           continue
         }
+        if (!CHANNEL.test(url.pathname)) note('stream', url, name + kindOf(event))
+        else {
+          note('stream', url, name.trim() + noteOf(event))
+          const project = projectAt(url)
+          if (thread === undefined) {
+            thread = project
+            readers.delete(id)
+            readThread(url.pathname, reader, thread)
+            note('stream', url, `(opened with ${[...url.searchParams.keys()].join() || 'nothing'}, ${readings.filter(one => one.path === url.pathname).length} at once)`)
+          }
+          try {
+            project.hear(event)
+          } catch (error) {
+            wrong(url, name, error)
+          }
+          continue
+        }
+        if (!isStarted && threadAt(url).hear(event)) {
+          if (thread !== undefined) continue
+          thread = threadAt(url)
+          readers.delete(id)
+          readThread(url.pathname, reader, thread)
+        }
+        if (thread !== undefined) continue
         // Some other stream of the page's, until it turns out to be an answer.
         if (!isStarted && event?.type === 'message_start') {
           isStarted = true
@@ -68,19 +197,25 @@ const follow = async (id: number, copy: Response, isKnown: boolean): Promise<voi
     how = 'cut'
   }
   readers.delete(id)
+  const mine = readings.find(one => one.reader === reader)
+  if (mine !== undefined) letGoOf(mine)
   if (isStarted) tell({ k: 'end', id, how })
 }
 
-const urlOf = (input: unknown): URL | undefined => {
-  try {
-    return new URL(input instanceof Request ? input.url : String(input), location.href)
-  } catch {
-    return undefined
-  }
+type Page = Window & typeof globalThis
+/** Puts ours in the place of something of the page's, until this file leaves. */
+const replace = <K extends 'fetch' | 'WebSocket' | 'EventSource' | 'Worker' | 'SharedWorker'>(key: K, wrap: (theirs: Page[K]) => Page[K]): void => {
+  const theirs: Page[K] = window[key]
+  if (typeof theirs !== 'function') return
+  const ours = wrap(theirs)
+  window[key] = ours
+  signal.addEventListener('abort', () => {
+    // Where the page has wrapped it since, ours stays inside that and only passes things on.
+    if (window[key] === ours) window[key] = theirs
+  })
 }
 
-const theirs = window.fetch
-const ours = new Proxy(theirs, {
+replace('fetch', theirs => new Proxy(theirs, {
   apply(fetch, self, args: Parameters<typeof window.fetch>) {
     const asked: Promise<Response> = Reflect.apply(fetch, self, args)
     if (signal.aborted) return asked
@@ -88,8 +223,8 @@ const ours = new Proxy(theirs, {
       const [input, init] = args
       const url = urlOf(input)
       const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
-      if (url?.origin !== location.origin || !url.pathname.startsWith('/api/')) return asked
-      const isKnown = method === 'POST' && PATH.test(url.pathname)
+      if (url === undefined || !isTheirs(url)) return asked
+      const isKnown = url.origin === location.origin && method === 'POST' && PATH.test(url.pathname)
       const id = ++last
       if (isKnown) tell({ k: 'start', id })
 
@@ -97,7 +232,7 @@ const ours = new Proxy(theirs, {
         response => {
           if (signal.aborted) return response
           try {
-            if (response.headers.get('content-type')?.includes('event-stream') === true) void follow(id, response.clone(), isKnown)
+            if (response.headers.get('content-type')?.includes('event-stream') === true) void follow(id, url, response.clone(), isKnown)
             else if (isKnown) tell({ k: 'end', id, how: response.status === 429 ? 'limit' : response.ok ? 'done' : 'error' })
           } catch {
             if (isKnown) tell({ k: 'end', id, how: 'cut' })
@@ -113,24 +248,88 @@ const ours = new Proxy(theirs, {
       return asked
     }
   },
-})
-window.fetch = ours
+}))
+
+/** What comes in on a connection that stays open, one message at a time. */
+const listen = (how: string, source: EventTarget, address: unknown): void => {
+  const url = urlOf(address)
+  if (url === undefined || !isTheirs(url)) return
+  let thread: Thread | undefined
+  const hear = (event: Event): void => {
+    const { data } = event as MessageEvent<unknown>
+    if (typeof data !== 'string') return note(how, url, `(${Object.prototype.toString.call(data).slice(8, -1)})`)
+    for (const line of data.split('\n')) {
+      if (!line.startsWith('{')) continue
+      let message: any
+      try {
+        message = JSON.parse(line)
+      } catch {
+        continue
+      }
+      note(how, url, kindOf(message))
+      const one = threadAt(url)
+      if (!one.hear(message) || thread !== undefined) continue
+      thread = one
+      thread.open()
+    }
+  }
+  // Events that the server gives a name only go to those who ask for it.
+  for (const name of ['message', 'client_event', 'event', 'ephemeral_event']) source.addEventListener(name, hear, { signal })
+  source.addEventListener('open', () => thread?.open(), { signal })
+  for (const name of ['close', 'error']) source.addEventListener(name, () => thread?.close(), { signal })
+}
+const watch = <T extends typeof WebSocket | typeof EventSource>(how: string, Kind: T): T =>
+  new Proxy(Kind, {
+    construct(kind, args, as) {
+      const made: EventTarget = Reflect.construct(kind, args, as)
+      try {
+        if (!signal.aborted) listen(how, made, args[0])
+      } catch {
+        // The page has what it asked for.
+      }
+      return made
+    },
+  })
+replace('WebSocket', theirs => watch('socket', theirs))
+replace('EventSource', theirs => watch('events', theirs))
 
 // While a copy is still being read, the request can't close. So it is let go of once the page has stopped.
 window.addEventListener('message', ({ source, data }) => {
-  if (source !== window || data?.from !== `${FROM}-back` || !Array.isArray(data.letGo)) return
+  if (source !== window || data?.from !== BACK || !Array.isArray(data.letGo)) return
   for (const id of data.letGo) void readers.get(id)?.cancel().catch(() => undefined)
 }, { signal })
 
-/** Leaves the page as it was. Where the page has wrapped `fetch` since, ours stays inside that and only passes things on. */
+/** A connection that a worker keeps is out of reach here, so the report has to say that there is one. */
+const watchWorker = <T extends typeof Worker | typeof SharedWorker>(how: string, Kind: T): T =>
+  new Proxy(Kind, {
+    construct(kind, args, as) {
+      const made: object = Reflect.construct(kind, args, as)
+      const url = urlOf(args[0])
+      if (url !== undefined) note(how, url, 'made')
+      return made
+    },
+  })
+replace('Worker', theirs => watchWorker('worker', theirs))
+replace('SharedWorker', theirs => watchWorker('shared worker', theirs))
+
+/** For whoever wants to say what he misses: `copy(busyCritters())` in the browser's console. It has kinds and numbers, and no words of any chat. */
+const report = (): string => {
+  const hosts = [...document.querySelectorAll<HTMLElement>(HOST)].filter(({ style }) => style.display !== 'none')
+  const input = [...document.querySelectorAll('[contenteditable="true"], textarea')].at(-1)
+  const buttons = [...(input?.closest('form, fieldset') ?? input?.parentElement?.parentElement?.parentElement?.parentElement)?.querySelectorAll('button') ?? []]
+
+  return JSON.stringify({ build: BUILD, page: plain(location.pathname), thread: threadHere() !== undefined, critters: hosts.map(({ dataset: { act, stop } }) => [act, stop]), mains: [...document.querySelectorAll('main')].map(one => one.contains(input ?? null)), marked: document.querySelectorAll('[data-is-streaming]').length, buttons: buttons.map(one => [one.getAttribute('aria-label'), one.dataset.testid]), told, seen: Object.fromEntries(seen) }, null, 1)
+}
+
+/** Leaves the page as it was. */
 const leave = (): void => {
   life.abort()
-  clearInterval(watch)
-  if (window.fetch === ours) window.fetch = theirs
-  for (const reader of readers.values()) void reader.cancel().catch(() => undefined)
+  clearInterval(watching)
+  if (Object.getOwnPropertyDescriptor(window, 'busyCritters')?.value === report) Reflect.deleteProperty(window, 'busyCritters')
+  for (const reader of [...readers.values(), ...readings.map(one => one.reader)]) void reader.cancel().catch(() => undefined)
 }
 let wasThere = false
-const watch = setInterval(() => {
+const watching = setInterval(() => {
   if (isAnswered()) wasThere = true
   // Until the page is ready, nobody has come yet.
   else if (wasThere) {
@@ -139,3 +338,5 @@ const watch = setInterval(() => {
   }
 }, 500)
 takeOver(leave, signal)
+// Some test builds left one that can't be replaced. Then that one stays until the page is loaded again.
+Reflect.defineProperty(window, 'busyCritters', { value: report, configurable: true })
