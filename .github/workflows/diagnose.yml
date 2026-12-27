@@ -1,0 +1,27 @@
+name: Diagnose
+on: { push: { branches: [diagnose] } }
+permissions: { contents: read }
+jobs:
+  firefox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci && npm run build && node test/e2e/diag.mjs
+  safari:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci && npm run build
+      - run: |
+          sed -i '' 's/ | tail -20//' scripts/safari.sh
+          bash scripts/safari.sh > out.log 2>&1 || true
+          sed -n 1,45p out.log
+          echo DIAG-errors; grep -nE "error|identifier" out.log | cut -c1-600 | head -20
+          echo DIAG-ids; grep -rn PRODUCT_BUNDLE_IDENTIFIER artifacts/safari --include=project.pbxproj
+          xcrun safari-web-extension-packager --help 2>&1 | head -40 || true
