@@ -7,13 +7,14 @@
  * WebSocket, for all of its answers: `thread.ts` follows those. A project's page has one stream for its chat and all of its
  * threads, which `project.ts` follows.
  */
-import { clear, isAnswered, takeOver } from './life'
+import { BACK, clear, HOST, isAnswered, NEWS, takeOver } from './life'
 import { newsOf } from './news'
 import type { News } from './news'
 import { Project } from './project'
 import { Thread } from './thread'
 
-const FROM = 'busy-critters'
+/** The version and a number made from the code itself. `scripts/build.mjs` puts it in. */
+const BUILD = '__BUILD__'
 const PATH = /\/(retry_)?completion$/
 /** Threads whose streams are read at once. The page may have let go of an older one without a word. */
 const MOST_THREADS = 6
@@ -28,7 +29,7 @@ const tell = (news: News): void => {
   const more = 'name' in news ? news.name : 'how' in news ? news.how : 'what' in news ? news.what : 'to' in news ? 'to' : ''
   told.push(`${Math.round(performance.now() / 1000)}s ${news.isBeside ? 'beside ' : ''}${news.k} ${more}`.trim())
   if (told.length > 60) told.shift()
-  window.postMessage({ from: FROM, news }, location.origin)
+  window.postMessage({ from: NEWS, news }, location.origin)
 }
 
 const urlOf = (input: unknown): URL | undefined => {
@@ -294,7 +295,7 @@ replace('EventSource', theirs => watch('events', theirs))
 
 // While a copy is still being read, the request can't close. So it is let go of once the page has stopped.
 window.addEventListener('message', ({ source, data }) => {
-  if (source !== window || data?.from !== `${FROM}-back` || !Array.isArray(data.letGo)) return
+  if (source !== window || data?.from !== BACK || !Array.isArray(data.letGo)) return
   for (const id of data.letGo) void readers.get(id)?.cancel().catch(() => undefined)
 }, { signal })
 
@@ -313,11 +314,11 @@ replace('SharedWorker', theirs => watchWorker('shared worker', theirs))
 
 /** For whoever wants to say what he misses: `copy(busyCritters())` in the browser's console. It has kinds and numbers, and no words of any chat. */
 const report = (): string => {
-  const hosts = [...document.querySelectorAll<HTMLElement>('busy-critters')].filter(({ style }) => style.display !== 'none')
+  const hosts = [...document.querySelectorAll<HTMLElement>(HOST)].filter(({ style }) => style.display !== 'none')
   const input = [...document.querySelectorAll('[contenteditable="true"], textarea')].at(-1)
   const buttons = [...(input?.closest('form, fieldset') ?? input?.parentElement?.parentElement?.parentElement?.parentElement)?.querySelectorAll('button') ?? []]
 
-  return JSON.stringify({ page: plain(location.pathname), thread: threadHere() !== undefined, critters: hosts.map(({ dataset: { act, stop } }) => [act, stop]), mains: [...document.querySelectorAll('main')].map(one => one.contains(input ?? null)), marked: document.querySelectorAll('[data-is-streaming]').length, buttons: buttons.map(one => [one.getAttribute('aria-label'), one.dataset.testid]), told, seen: Object.fromEntries(seen) }, null, 1)
+  return JSON.stringify({ build: BUILD, page: plain(location.pathname), thread: threadHere() !== undefined, critters: hosts.map(({ dataset: { act, stop } }) => [act, stop]), mains: [...document.querySelectorAll('main')].map(one => one.contains(input ?? null)), marked: document.querySelectorAll('[data-is-streaming]').length, buttons: buttons.map(one => [one.getAttribute('aria-label'), one.dataset.testid]), told, seen: Object.fromEntries(seen) }, null, 1)
 }
 
 /** Leaves the page as it was. */
@@ -337,4 +338,5 @@ const watching = setInterval(() => {
   }
 }, 500)
 takeOver(leave, signal)
-Object.defineProperty(window, 'busyCritters', { value: report, configurable: true })
+// Some test builds left one that can't be replaced. Then that one stays until the page is loaded again.
+Reflect.defineProperty(window, 'busyCritters', { value: report, configurable: true })

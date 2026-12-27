@@ -11,7 +11,7 @@ class Socket extends EventTarget {
   heard = []
   addEventListener(name) { this.heard.push(name) }
 }
-const page = answer => {
+const page = (answer, before) => {
   const told = []
   const [window, messages] = [new EventTarget(), new EventTarget()]
   const left = [{ style: { display: 'none' }, dataset: {}, remove: () => left.pop() }]
@@ -22,6 +22,7 @@ const page = answer => {
     postMessage: data => told.push(structuredClone(data)),
     addEventListener: (name, listen, options) => (name === 'message' ? messages.addEventListener(name, ({ detail }) => listen({ source: window, data: detail }), options) : EventTarget.prototype.addEventListener.call(window, name, listen, options)),
   })
+  before?.(window)
   vm.runInNewContext(code, {
     window, location: { origin: 'https://claude.ai', href: 'https://claude.ai/new', pathname: '/new' }, document: { querySelectorAll: name => (name === 'busy-critters' ? [...left] : []) },
     Request, URL, TextDecoder, Proxy, Reflect, performance, setTimeout, clearTimeout, Event, AbortController, setInterval: tick => (ticks.add(tick), tick), clearInterval: tick => ticks.delete(tick),
@@ -172,7 +173,7 @@ describe('the page script', () => {
     void got.body.cancel()
     await later()
     assert.equal(isClosed, false)
-    say({ from: 'busy-critters-back', letGo: [1, 99] })
+    say({ from: 'busy-critters-back-2', letGo: [1, 99] })
     await later()
     assert.equal(isClosed, true)
     assert.equal(news().at(-1).k, 'end')
@@ -242,6 +243,17 @@ describe('the page script', () => {
       const { left, ticks, tick } = page(async () => stream(WHOLE))
       for (let i = 0; i < 50; i++) tick()
       assert.deepEqual([left.length, ticks.size], [1, 1])
+    })
+    test('starts beside an older one that left a report which can\'t be replaced', async () => {
+      const { window, news, post } = page(async () => stream(WHOLE), window => Object.defineProperty(window, 'busyCritters', { value: () => 'old' }))
+      await post()
+      await later()
+      assert.deepEqual(news().map(({ k }) => k), KINDS)
+      assert.equal(window.busyCritters(), 'old')
+    })
+    test('the report says which build it is from', () => {
+      const { window } = page(async () => stream(WHOLE))
+      assert.match(JSON.parse(window.busyCritters()).build, /^\d+\.\d+\.\d+ [0-9a-f]{7}$/)
     })
     test('makes way for a newer one at once', () => {
       const fetch = async () => stream(WHOLE)

@@ -3,11 +3,10 @@ import { Brain } from './brain'
 import { become, DEFAULT } from './characters'
 import { Critter } from './critter'
 import type { Settings } from './critter'
-import { answer, clear } from './life'
+import { answer, BACK, clear, NEWS } from './life'
 import type { News } from './news'
 import { draftIn, places, stopIn, writingWatch } from './page'
 
-const FROM = 'busy-critters'
 const settings: Settings = { on: true, size: 'medium', character: DEFAULT }
 /**
  * The first is on the only message box there is, and follows everything. With a thread open beside a project's chat it
@@ -35,7 +34,7 @@ first.hear(everything.now())
 second.hear(beside.now())
 
 window.addEventListener('message', ({ source, origin, data }) => {
-  if (source !== window || origin !== location.origin || data?.from !== FROM || typeof data.news?.k !== 'string') return
+  if (source !== window || origin !== location.origin || data?.from !== NEWS || typeof data.news?.k !== 'string') return
   const news = data.news as News
   everything.hear(news)
   ;(news.isBeside === true ? beside : chat).hear(news)
@@ -68,7 +67,7 @@ const look = (): void => {
     // While nothing goes on nobody asks, and a long chat need not be measured.
     return brain.look(stop !== undefined, (stop !== undefined || brain.isAtWork()) && watches[i]!(place, now), now, draftIn(place))
   })
-  if (letGo.length > 0) window.postMessage({ from: `${FROM}-back`, letGo }, location.origin)
+  if (letGo.length > 0) window.postMessage({ from: BACK, letGo }, location.origin)
 }
 
 clear()

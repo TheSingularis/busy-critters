@@ -114,4 +114,19 @@ describe('in Firefox', { timeout: 120_000 }, () => {
     assert.equal(await starts(), 1)
     assert.equal(await until(act, now => now === 'done'), 'done')
   })
+  test('what an older version left in the page is not heard, and stops nothing', async () => {
+    await driver.uninstallAddon(addon)
+    assert.equal(await until(count, now => now === 0), 0)
+    // As 0.2.0 calls its messages, and with a report that can't be replaced, as in two test builds.
+    await driver.executeScript(`
+      Object.defineProperty(window, 'busyCritters', { value: () => 'old' })
+      window.old = setInterval(() => postMessage({ from: 'busy-critters', news: { k: 'start', id: 1 } }, '*'), 50)`)
+    addon = await driver.installAddon(file, true)
+    assert.equal(await until(count, now => now === 1), 1)
+    await new Promise(done => setTimeout(done, 1000))
+    assert.equal(await act(), 'idle')
+    await driver.executeScript('acts.length = 0')
+    await driver.executeScript("clearInterval(old); void send('whole')")
+    assert.ok((await until(() => driver.executeScript('return acts'), now => now.includes('done'))).includes('web'))
+  })
 })
