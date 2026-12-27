@@ -1,0 +1,18 @@
+diff --git a/hooks/clicks.ts b/hooks/clicks.ts
+index b54d00c..1a1c3e1 100644
+--- a/hooks/clicks.ts
++++ b/hooks/clicks.ts
+@@ -251,11 +251,10 @@ const drawHim = (hello: Hello, isStill: boolean, left: number, y: number, gap: n
+   lift(5, 4, CLAY, Math.round(armOf(hello)))
+   // What floated over him goes a row at a time from the top, rather than all at once.
+   paint.parts.push(...zs.slice(age))
+-  const body = paint.parts.findLast(([, , w, , color]) => w === 24 && color === CLAY)
+   const turn = turnOf(hello)
+-  if (body === undefined || turn === 0) return false
++  if (turn === 0) return false
+   // Straight ahead is the same place on him wherever he is, and however he leans.
+-  const to = { left: body[0] - paint.origin + 4, y: Math.round(body[1] - paint.drop) + 4, gap: 14 }
++  const to = { left: paint.head[0] + 4, y: paint.head[1] + 4, gap: 14 }
+   const isThere = turn === 1 || (left === to.left && y === to.y)
+   const mix = (from: number, end: number): number => from + (end - from) * turn
+   eyes(mix(left, to.left), mix(y, to.y), isThere && letGo?.isAll !== true ? 'happy' : 'open', mix(gap, to.gap))

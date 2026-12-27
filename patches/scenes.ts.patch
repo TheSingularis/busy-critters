@@ -1,0 +1,35 @@
+diff --git a/hooks/scenes.ts b/hooks/scenes.ts
+index 3c2e1d0..7f6c4f0 100644
+--- a/hooks/scenes.ts
++++ b/hooks/scenes.ts
+@@ -370,20 +370,17 @@ const monitor = (pose: Pose): void => {
+   r(53, 44, 22, 4, PALE)
+ }
+ 
+-/**
+- * Claude's spark for the back of his laptop. The real one has twelve thin, uneven stems; at nine dots across there is
+- * only room for nine with gaps between them, so these are drawn one dot thick around a small middle.
+- */
++/** A moon for the back of his laptop. */
+ const SPARK = [
+-  '..#...#..',
+-  '...#.#...',
+-  '#..#.#.#.',
+-  '.######..',
+-  '...######',
+-  '######...',
+-  '..#.#.#..',
+-  '.#..#..#.',
+-  '....#....',
++  '..####...',
++  '.###.....',
++  '###......',
++  '###......',
++  '###......',
++  '###.....#',
++  '.###...##',
++  '.#######.',
++  '...####..',
+ ] as const
+ 
+ const AT_COMPUTER: readonly [Draw, ...Draw[]] = [

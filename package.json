@@ -1,0 +1,16 @@
+{
+  "name": "busy-owl",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "A small owl on the claude.ai message box who acts out what Claude is doing. Built on the busy-clawd animation engine.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/build.mjs && node --test \"test/*.test.mjs\"",
+    "update": "node scripts/update.mjs",
+    "patch:save": "node scripts/patch-save.mjs",
+    "reviewed": "node scripts/audit.mjs --accept"
+  },
+  "devDependencies": { "esbuild": "0.28.2" }
+}
