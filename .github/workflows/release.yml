@@ -18,19 +18,25 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - name: The tag is the version in package.json
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - name: The tagged commit is on main
+        run: git merge-base --is-ancestor HEAD origin/main
       - run: npm ci
       - run: npm test
       - run: npx playwright-core install --with-deps chromium
       - run: npm run test:chromium
+      - run: npm run test:firefox
       - run: npm run lint:firefox
       - run: npm run package
+      - name: Take what is new from the changelog
+        run: node scripts/release.mjs
       - uses: actions/upload-artifact@v7
         with: { name: extensions, path: artifacts/, if-no-files-found: error }
-      - run: gh release create "$GITHUB_REF_NAME" artifacts/*.zip --verify-tag --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" artifacts/*.zip --verify-tag --notes-file artifacts/notes.md
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -89,7 +95,7 @@ jobs:
         # A listed version can take long to be approved, so that isn't waited for. An unlisted one comes back signed.
         run: >
           npx --yes web-ext@10.10.0 sign --source-dir extension --artifacts-dir signed --channel "$CHANNEL"
-          --upload-source-code artifacts/busy-critters-source-*.zip
+          --upload-source-code artifacts/busy-critters-source-*.zip --amo-metadata artifacts/mozilla.json
           --approval-timeout "$([ "$CHANNEL" = listed ] && echo 0 || echo 900000)"
         env:
           CHANNEL: ${{ vars.PUBLISH_FIREFOX }}
