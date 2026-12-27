@@ -3,12 +3,17 @@
  * is happening. No text leaves this file, nothing is sent anywhere, and the page always gets its own response untouched.
  */
 import type { News } from './brain'
+import { clear, isAnswered, takeOver } from './life'
 
 const FROM = 'busy-critters'
 const PATH = /\/(retry_)?completion$/
 let last = 0
 const readers = new Map<number, ReadableStreamDefaultReader<Uint8Array>>()
-const tell = (news: News): void => window.postMessage({ from: FROM, news }, location.origin)
+const life = new AbortController()
+const { signal } = life
+const tell = (news: News): void => {
+  if (!signal.aborted) window.postMessage({ from: FROM, news }, location.origin)
+}
 
 /** One event of the stream, by its type alone. */
 const newsOf = (id: number, event: any): News | undefined => {
@@ -74,9 +79,11 @@ const urlOf = (input: unknown): URL | undefined => {
   }
 }
 
-window.fetch = new Proxy(window.fetch, {
+const theirs = window.fetch
+const ours = new Proxy(theirs, {
   apply(fetch, self, args: Parameters<typeof window.fetch>) {
     const asked: Promise<Response> = Reflect.apply(fetch, self, args)
+    if (signal.aborted) return asked
     try {
       const [input, init] = args
       const url = urlOf(input)
@@ -88,6 +95,7 @@ window.fetch = new Proxy(window.fetch, {
 
       return asked.then(
         response => {
+          if (signal.aborted) return response
           try {
             if (response.headers.get('content-type')?.includes('event-stream') === true) void follow(id, response.clone(), isKnown)
             else if (isKnown) tell({ k: 'end', id, how: response.status === 429 ? 'limit' : response.ok ? 'done' : 'error' })
@@ -106,9 +114,28 @@ window.fetch = new Proxy(window.fetch, {
     }
   },
 })
+window.fetch = ours
 
 // While a copy is still being read, the request can't close. So it is let go of once the page has stopped.
 window.addEventListener('message', ({ source, data }) => {
   if (source !== window || data?.from !== `${FROM}-back` || !Array.isArray(data.letGo)) return
   for (const id of data.letGo) void readers.get(id)?.cancel().catch(() => undefined)
-})
+}, { signal })
+
+/** Leaves the page as it was. Where the page has wrapped `fetch` since, ours stays inside that and only passes things on. */
+const leave = (): void => {
+  life.abort()
+  clearInterval(watch)
+  if (window.fetch === ours) window.fetch = theirs
+  for (const reader of readers.values()) void reader.cancel().catch(() => undefined)
+}
+let wasThere = false
+const watch = setInterval(() => {
+  if (isAnswered()) wasThere = true
+  // Until the page is ready, nobody has come yet.
+  else if (wasThere) {
+    leave()
+    clear()
+  }
+}, 500)
+takeOver(leave, signal)

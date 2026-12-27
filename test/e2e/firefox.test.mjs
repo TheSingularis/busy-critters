@@ -10,12 +10,12 @@ import { ROOT } from '../../scripts/lib.mjs'
 import { zip } from '../../scripts/files.mjs'
 import { ACTS, serve, until, WHOLE } from './server.mjs'
 
-let server, driver, dir
+let server, driver, dir, file, addon
 before(async () => {
   server = await serve()
   dir = mkdtempSync(join(tmpdir(), 'busy-critters-'))
   const from = join(ROOT, 'dist/firefox')
-  const file = join(dir, 'busy-critters.xpi')
+  file = join(dir, 'busy-critters.xpi')
   writeFileSync(file, zip(readdirSync(from).map(name => [name, readFileSync(join(from, name))])))
   const options = new firefox.Options().addArguments('-headless', '--width=900', '--height=600')
     // Finds claude.ai on this computer, and takes the certificate made for it.
@@ -24,7 +24,7 @@ before(async () => {
     .setPreference('network.proxy.type', 0)
   options.setAcceptInsecureCerts(true)
   driver = await new Builder().forBrowser('firefox').setFirefoxOptions(options).build()
-  await driver.installAddon(file, true)
+  addon = await driver.installAddon(file, true)
   await driver.get(server.url)
 })
 after(async () => {
@@ -70,5 +70,38 @@ describe('in Firefox', { timeout: 120_000 }, () => {
     await driver.executeScript('stopper.abort()')
     assert.equal(await until(act, now => now === 'pause'), 'pause')
     assert.equal(await until(() => server.state.closed, now => now > closed), closed + 1)
+  })
+  // Firefox stops the extension's own script at once, so that one can't clean up. It also starts a new version in open tabs.
+  const count = () => driver.executeScript("return document.querySelectorAll('busy-critters').length")
+  const starts = async () => {
+    await driver.executeScript("said.length = 0; window.got = undefined; void send('whole')")
+    assert.equal(await until(() => driver.executeScript('return window.got'), Boolean), WHOLE)
+    return driver.executeScript(`return said.filter(one => one.includes('"start"')).length`)
+  }
+  test('he survives the page being left and come back to', async () => {
+    await driver.get(server.url.replace('new', 'bare'))
+    await new Promise(done => setTimeout(done, 1500))
+    await driver.navigate().back()
+    await new Promise(done => setTimeout(done, 2500))
+    assert.equal(await count(), 1)
+    assert.equal(await starts(), 1)
+  })
+  test('when the extension is removed he goes, and the page still works', async () => {
+    await driver.uninstallAddon(addon)
+    assert.equal(await until(count, now => now === 0), 0)
+    assert.equal(await starts(), 0)
+  })
+  test('installed again he is back, once', async () => {
+    addon = await driver.installAddon(file, true)
+    assert.equal(await until(count, now => now === 1), 1)
+    assert.equal(await until(act, now => now === 'idle'), 'idle')
+    assert.equal(await starts(), 1)
+  })
+  test('a new version takes over from the one that is there', async () => {
+    await driver.installAddon(file, true)
+    await new Promise(done => setTimeout(done, 2500))
+    assert.equal(await count(), 1)
+    assert.equal(await starts(), 1)
+    assert.equal(await until(act, now => now === 'done'), 'done')
   })
 })
