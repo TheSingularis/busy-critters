@@ -1,0 +1,51 @@
+# Looks for new animations in busy-clawd once a week, and opens a pull request if everything still works with them.
+name: Upstream
+
+on:
+  schedule:
+    - cron: '17 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: Update
+        id: update
+        run: |
+          set +e
+          npm run -s update > update.log 2>&1
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          cat update.log
+          { echo '```'; tail -c 6000 update.log; echo '```'; } > "$RUNNER_TEMP/body.md"
+          rm update.log
+      - name: Open a pull request
+        if: steps.update.outputs.code == '0'
+        run: |
+          git diff --quiet && exit 0
+          branch="upstream-$(node -p "require('./upstream.json').commit.slice(0, 7)")"
+          git ls-remote --exit-code origin "$branch" && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "Update busy-clawd to ${branch#upstream-}"
+          git push origin "$branch"
+          gh pr create --title "Update busy-clawd to ${branch#upstream-}" --body-file "$RUNNER_TEMP/body.md"
+      - name: Open an issue
+        if: steps.update.outputs.code != '0'
+        run: |
+          title="busy-clawd has an update that needs work"
+          [ -n "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[].number')" ] || gh issue create --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          exit 1

@@ -1,53 +1,148 @@
-# Busy Owl
+<h1 align="center">Busy Critters</h1>
 
-A small owl on the claude.ai message box. He acts out what Claude is doing.
+<p align="center">A small animal on the claude.ai message box that acts out what Claude is doing.</p>
 
-This is an unofficial browser extension. Anthropic did not make it and does not support it. The animation engine is [busy-clawd](https://github.com/samyin999/busy-clawd) by samyin999 (MIT). The owl replaces Clawd, because the MIT licence of busy-clawd does not include that character.
+<p align="center"><img src="docs/characters.png" width="576" alt="Nine small pixel animals work at their computers: five cats, a dog, a penguin, a rabbit and an owl"></p>
 
-## Install in Chrome, Chromium, Brave or Edge
+<p align="center">
+  <a href="https://github.com/TheSingularis/busy-critters/actions/workflows/ci.yml"><img src="https://github.com/TheSingularis/busy-critters/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue" alt="MIT licence"></a>
+</p>
 
-1. Unzip `busy-owl-extension.zip` into a folder that you will keep.
+> Unofficial. Not made, endorsed or supported by Anthropic.
+>
+> Built on [busy-clawd](https://github.com/samyin999/busy-clawd) by [samyin999](https://github.com/samyin999), which made the animation engine and inspired this project. See [NOTICE.md](NOTICE.md).
+
+## What it does
+
+| Claude | Your critter |
+|---|---|
+| Thinks | Stands or sits under a thought bubble |
+| Writes a reply | Types, and a page fills with lines |
+| Runs code | Works in a terminal |
+| Writes a file or an artifact | Changes a line of code |
+| Reads or searches | Follows a highlighted line |
+| Uses the web | Loads a page |
+| Uses subagents | Gets a small helper for each one |
+| Finishes | Hops with a few sparks |
+| Is stopped | Waits at the desk |
+| Runs out of usage | Puts on a nightcap and has cocoa |
+| Waits for you | Does one of 24 small idles, then falls asleep |
+
+Click your critter and it waves.
+
+## Characters
+
+<img src="docs/standing.png" width="576" alt="Grey tabby, black cat, ginger cat, Siamese, calico, dog, penguin, rabbit and owl">
+
+Grey tabby, black cat, ginger cat, Siamese, calico, dog, penguin, rabbit and owl.
+
+To change the character, select the extension's icon in the toolbar and select an animal. The change is immediate. You can also change the size, or hide the critter.
+
+A sprite sheet for each character is in [`docs/sprites`](docs/sprites). [`index.json`](docs/sprites/index.json) names the rows.
+
+## Install
+
+| Browser | Lowest version |
+|---|---|
+| Chrome, Edge, Brave and other Chromium browsers | 111 |
+| Firefox | 140 (Android: 142) |
+| Safari | 18 |
+
+Get the ZIP file for your browser from [Releases](https://github.com/TheSingularis/busy-critters/releases).
+
+### Chrome, Edge, Brave and other Chromium browsers
+
+1. Unzip `busy-critters-chromium-<version>.zip` into a folder that you will keep.
 2. Open `chrome://extensions`.
 3. Turn on **Developer mode**.
-4. Select **Load unpacked**.
-5. Select the folder.
-6. Reload any open claude.ai tabs.
+4. Select **Load unpacked**, then select the folder.
+5. Reload any open claude.ai tabs.
 
-Select the extension icon to change the size or to hide the owl.
+### Firefox
 
-## Install in Firefox 128 or newer (not tested)
+If the release has an `.xpi` file, it is signed by Mozilla. Open it with Firefox to install it.
+
+If not, install the ZIP file for one session:
 
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Select **Load Temporary Add-on**.
-3. Select `manifest.json` in the unzipped folder.
-4. Open `about:addons` and give the extension access to claude.ai, if Firefox did not.
+3. Select `busy-critters-firefox-<version>.zip`.
+4. Reload any open claude.ai tabs.
 
-Firefox removes a temporary add-on when it closes.
+Firefox Developer Edition, Nightly and ESR can keep an unsigned version:
 
-## Build
+1. Open `about:config` and set `xpinstall.signatures.required` to `false`.
+2. Open `about:addons`.
+3. Select the gear icon, then **Install Add-on From File**.
+4. Select the ZIP file.
 
-You need Node.js 22 or newer, and git.
+### Safari
+
+You need a Mac with Xcode. Run `npm ci`, `npm run build` and `bash scripts/safari.sh`. Then open the project in `artifacts/safari` with Xcode, set your team, and run it.
+
+## Privacy
+
+The extension reads a copy of the reply stream inside your browser. It uses the event types and the tool names, never the text. It makes no network requests. Its only permission is `storage`, for your settings. See [PRIVACY.md](PRIVACY.md).
+
+## Development
+
+You need [Node.js](https://nodejs.org) 22.2 or newer, and git.
 
 ```
-npm install
+npm ci
 npm test
 ```
 
-This gets upstream at the commit in `upstream.json`, applies `patches/`, builds, and runs the tests. The extension is in `dist/`. Open `dist-dev/gallery.html` to see every animation.
+| Command | Function |
+|---|---|
+| `npm run build` | Builds `dist/chromium`, `dist/firefox`, `dist/safari` and the gallery |
+| `npm test` | Builds, checks the types, and runs the unit tests |
+| `npm run test:chromium` | Tests the extension in Chromium. First run `npx playwright-core install chromium` |
+| `npm run test:firefox` | Tests the extension in Firefox |
+| `npm run coverage` | Runs the unit tests and shows the coverage |
+| `npm run lint:firefox` | Runs Mozilla's checks |
+| `npm run sprites` | Draws the sprite sheets, the icons and the pictures in this file |
+| `npm run package` | Makes the ZIP files for the stores in `artifacts/` |
+| `npm run update` | Moves to the newest busy-clawd |
 
-## Get new content from upstream
+After a build, open `dist-dev/gallery.html` to see every animation for every character.
+
+### How it fits together
+
+This repository is a layer on busy-clawd, not a copy of it. The build gets busy-clawd at the commit in `upstream.json`, applies `patches/`, and gives its scenes our characters to draw.
+
+| Path | Function |
+|---|---|
+| `upstream.json` | The commit of busy-clawd in use |
+| `patches/` | Our changes to its files, one patch for each file |
+| `src/characters.ts` | The characters |
+| `src/skin.ts`, `src/wardrobe.ts` | Take the place of the `pixels` and `wardrobe` modules of busy-clawd |
+| `src/tap.ts` | Reads a copy of the reply stream in the page |
+| `src/brain.ts` | Changes stream events into actions |
+| `src/pet.ts` | Draws on a canvas and keeps time |
+| `src/content.ts` | Finds the message box and puts the critter on it |
+| `src/popup.ts` | The settings |
+| `scripts/targets.mjs` | What is different for each browser |
+
+### Add a character
+
+1. Add an entry to `CHARACTERS` in `src/characters.ts`. For a cat, call `cat()` with new colours.
+2. Add its id to the list in `test/unit/drawing.test.mjs`, and change the number of characters there.
+3. Run `npm run sprites` and `npm test`.
+4. Look at it in `dist-dev/gallery.html`.
+
+Do not change the id of a character after a release. People have it saved.
+
+### Get new content from busy-clawd
 
 ```
 npm run update
 ```
 
-The script gets the newest upstream, applies the patches, builds, and runs the tests. It changes `upstream.json` only if all of this works. Then reload the extension in the browser.
+This gets the newest version, applies the patches, and runs the tests. `upstream.json` changes only if all of it works. The `Upstream` workflow does the same each Monday and opens a pull request.
 
-If the script lists drawing code to review:
-
-1. Open `dist-dev/gallery.html` and look at the new animations.
-2. If they look correct, run `npm run reviewed`.
-3. If they do not, change `src/skin.ts`.
+If the script lists drawing code to review, look at it in the gallery. Then run `npm run reviewed`.
 
 If a patch does not apply:
 
@@ -56,31 +151,34 @@ If a patch does not apply:
 3. Run `npm run patch:save`.
 4. Run `npm run update` again.
 
-To use a specific version, run `npm run update -- <commit>`.
+### If claude.ai changes
 
-## How it fits together
+- **The critter does not appear:** correct `PAGE.input` in `src/content.ts`.
+- **It appears but does not react:** correct `PATH` in `src/tap.ts`. Until then it follows the stop button, `PAGE.stop`.
 
-| Path | Function |
-|---|---|
-| `upstream.json` | The upstream commit in use |
-| `patches/` | Our changes to upstream files, one patch for each file |
-| `src/skin.ts`, `src/wardrobe.ts` | The owl. The build gives these to upstream in place of its own `pixels` and `wardrobe` |
-| `src/tap.ts` | Reads a copy of the reply stream in the page |
-| `src/brain.ts` | Changes stream events into actions |
-| `src/pet.ts` | Draws on a canvas and keeps time |
-| `src/content.ts` | Finds the message box. All claude.ai selectors are in `PAGE` at the top |
+### Not included
 
-New idles, arrivals and scenes that upstream adds appear without changes here. A new type of event, or a change to how upstream's modules connect, needs work in `src/`.
+The wardrobe of busy-clawd, the letters between sessions, the background terminal and the compaction scene.
 
-## If claude.ai changes
+## Release
 
-- **The owl does not appear:** correct `PAGE.input` in `src/content.ts`.
-- **The owl appears but does not react:** correct `PATH` in `src/tap.ts`. Until then he follows the stop button, `PAGE.stop`.
+1. Change `CHANGELOG.md` and commit it.
+2. Run `npm version minor`.
+3. Run `git push --follow-tags`.
 
-## Privacy
+The `Release` workflow tests the version and makes a GitHub release with a ZIP file for each browser. [PUBLISHING.md](PUBLISHING.md) tells you how to connect the stores.
 
-The extension runs only on claude.ai. It reads a copy of the reply stream in the page, which includes the text of the reply. It uses only the event types, the tool names and the tool ids. It does not keep the text or send anything. It stores the size, the on/off setting and the last entrance.
+## Build notes for store reviewers
 
-## Not included
+Requirements: any operating system, Node.js 22.2 or newer (tested with 22 and 24), and npm. The source package includes the patched busy-clawd files in `.upstream/`, so git is not needed.
 
-The upstream wardrobe, the letters between sessions, the background terminal and the compaction animation. claude.ai gives no confirmed signal for the last three.
+```
+npm ci
+npm run build -- --as-is
+```
+
+The Firefox extension is then in `dist/firefox`, identical to the submitted package. [esbuild](https://esbuild.github.io) puts the modules together and removes the types. The code is not minified.
+
+## Licence
+
+[MIT](LICENSE). The animation engine is copyright samyin999. Keep `LICENSE` with any copy that you share. [NOTICE.md](NOTICE.md) has the credits.

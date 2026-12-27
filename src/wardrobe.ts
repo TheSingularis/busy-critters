@@ -1,13 +1,14 @@
-/** Upstream's wardrobe, except that the owl's tufts count as a hat when he wears none, so upstream hides all of him. */
+/** Upstream's wardrobe, except that ears count as a hat when there is none, so that upstream hides all of him. */
 import type { Look } from 'upstream-types'
 import { dressed } from 'upstream/pixels'
 import * as up from 'upstream/wardrobe'
+import { current } from './characters'
 
 export * from 'upstream/wardrobe'
 
-export const TALL = 5
-const TUFTS = { x: 0, y: 0, draw: (): void => undefined, tall: TALL, over: (from: number, to: number): number => (from < 5 || to > 19 ? TALL : 0), isOnEars: false }
 export const dress = (look?: Look, cap?: number): void => {
   up.dress(look, cap)
-  dressed.hat ??= TUFTS
+  const { tall, ears } = current()
+  if (tall === 0) return
+  dressed.hat ??= { x: 0, y: 0, draw: () => undefined, tall, over: (from, to) => (ears.some(([a, b]) => from < b && to > a) ? tall : 0), isOnEars: false }
 }

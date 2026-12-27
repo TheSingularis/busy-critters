@@ -4,7 +4,7 @@
  */
 import type { News } from './brain'
 
-const FROM = 'busy-owl'
+const FROM = 'busy-critters'
 const PATH = /\/(retry_)?completion$/
 let last = 0
 const readers = new Map<number, ReadableStreamDefaultReader<Uint8Array>>()

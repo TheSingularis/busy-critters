@@ -7,6 +7,7 @@ import type { Live } from 'upstream/motion'
 import { deliver } from 'upstream/post'
 import { frame, HEIGHT, HELPER_WIDTH, JUMP, PER_COLUMN, PER_ROW, WIDTH } from 'upstream/scenes'
 import type { Part } from 'upstream/scenes'
+import { inkOf } from './skin'
 
 const partsOf = (live: Live, room: number, isStill: boolean): Part[] => {
   const shown = isStill && live.shown !== undefined ? { act: live.shown.act, t: 18 } : live.shown
@@ -24,7 +25,7 @@ export const paintParts = (canvas: HTMLCanvasElement, parts: readonly Part[], wi
   if (ink === null) return
   ink.clearRect(0, 0, w, h)
   for (const [x, y, across, down, color] of parts) {
-    ink.fillStyle = color
+    ink.fillStyle = inkOf(color)
     ink.fillRect(x * scale, y * scale, across * scale, down * scale)
   }
 }
@@ -84,6 +85,10 @@ export class Pet {
   stop(): void {
     clearInterval(this.timer)
     this.timer = undefined
+  }
+  /** Shows someone else at once, also while he stands still. */
+  redraw(): void {
+    this.draw()
   }
   private draw(parts = partsOf(this.live, this.room, this.still.matches)): void {
     this.parts = parts

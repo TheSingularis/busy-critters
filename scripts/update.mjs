@@ -23,7 +23,9 @@ try {
 }
 saveLock({ ...before, commit: target })
 try {
-  execFileSync('npm', ['test'], { cwd: ROOT, stdio: 'inherit' })
+  // Without the test of this very script, which would start all over again.
+  execFileSync('npm', ['test'], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, IS_UPDATING: '1' } })
+  execFileSync('npm', ['run', '-s', 'sprites'], { cwd: ROOT, stdio: 'inherit' })
 } catch {
   saveLock(before)
   execFileSync('npm', ['run', '-s', 'build'], { cwd: ROOT, stdio: 'inherit' })

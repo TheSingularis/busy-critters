@@ -1,9 +1,10 @@
 /** Puts him on the message box, and passes on what `tap.ts` and the page itself say. */
 import { Brain } from './brain'
 import type { News } from './brain'
+import { become, DEFAULT } from './characters'
 import { Pet } from './pet'
 
-const FROM = 'busy-owl'
+const FROM = 'busy-critters'
 const SIZES: Readonly<Record<string, number>> = { small: 1, medium: 1.5, large: 2 }
 /** Pixels in from the right end of the message box. */
 const INSET = 12
@@ -37,14 +38,18 @@ const boxOf = (input: Element): Element => {
   return box
 }
 
-const settings: { on: boolean; size: string; arrival?: unknown } = { on: true, size: 'medium' }
-const host = document.createElement('busy-owl')
+const settings: { on: boolean; size: string; character: unknown; arrival?: unknown } = { on: true, size: 'medium', character: DEFAULT }
+const host = document.createElement('busy-critters')
 host.style.cssText = 'all:initial;position:fixed;z-index:20;display:none;pointer-events:none'
 host.setAttribute('aria-hidden', 'true')
+host.dataset.act = 'idle'
 let pet: Pet | undefined
 let box: Element | undefined
 
-const brain = new Brain(doing => pet?.hear(doing))
+const brain = new Brain(doing => {
+  host.dataset.act = doing.act
+  pet?.hear(doing)
+})
 
 const hide = (): void => {
   host.style.display = 'none'
@@ -82,10 +87,15 @@ window.addEventListener('pointermove', event => {
 chrome.storage.onChanged.addListener(changes => {
   if (changes.on !== undefined) settings.on = changes.on.newValue !== false
   if (changes.size !== undefined) settings.size = String(changes.size.newValue)
+  if (changes.character !== undefined) {
+    become(changes.character.newValue)
+    pet?.redraw()
+  }
 })
 
-void chrome.storage.local.get(['on', 'size', 'arrival']).then(kept => {
+void chrome.storage.local.get(['on', 'size', 'character', 'arrival']).then(kept => {
   Object.assign(settings, kept)
+  become(settings.character)
   setInterval(() => {
     const input = find(PAGE.input)
     box = input && boxOf(input)

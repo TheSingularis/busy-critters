@@ -1,4 +1,11 @@
+/** What the tests and the picture scripts use, bundled as one module for Node.js. */
 export { Brain, actFor } from './brain'
-export { frame } from 'upstream/scenes'
+export { ANIMATIONS } from './animations'
+export { become, CHARACTERS, current, DEFAULT } from './characters'
+export { inkOf } from './skin'
+export { frame, HEIGHT, WIDTH } from 'upstream/scenes'
 export { IDLES } from 'upstream/idles'
 export { ARRIVALS } from 'upstream/arrivals'
+export { begin, betweenOf, dropOf, hear, idleOf, move, tick, timeOf } from 'upstream/motion'
+export { greet, press, step, typing } from 'upstream/clicks'
+export { deliver } from 'upstream/post'

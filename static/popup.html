@@ -1,12 +1,23 @@
 <!doctype html>
 <html lang="en-AU">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Busy Critters</title>
 <style>
   :root { color-scheme: light dark }
-  body { font: 14px system-ui, sans-serif; width: 200px; margin: 14px }
-  label { display: flex; justify-content: space-between; align-items: center; min-height: 32px }
+  body { font: 14px system-ui, sans-serif; width: 320px; margin: 14px }
+  .row { display: flex; justify-content: space-between; align-items: center; min-height: 34px }
+  fieldset { border: 0; margin: 6px 0 0; padding: 0 }
+  legend { padding: 0 0 6px }
+  #characters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px }
+  #characters label { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 2px 6px; border: 2px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 8px; font-size: 12px; cursor: pointer }
+  #characters label:has(:checked) { border-color: AccentColor; font-weight: 600 }
+  #characters label:has(:focus-visible) { outline: 2px solid currentColor; outline-offset: 1px }
+  #characters input { position: absolute; opacity: 0; pointer-events: none }
+  canvas { display: block; width: 88px; height: 64px; image-rendering: pixelated }
 </style>
-<label>Show the owl <input type="checkbox" id="on"></label>
-<label>Size <select id="size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
+<label class="row">Show on claude.ai <input type="checkbox" id="on"></label>
+<label class="row">Size <select id="size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
+<fieldset><legend>Character</legend><div id="characters"></div></fieldset>
 <script src="popup.js"></script>
 </html>

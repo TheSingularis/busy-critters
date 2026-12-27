@@ -1,0 +1,313 @@
+{
+  "columns": 8,
+  "cell": {
+    "width": 420,
+    "height": 96
+  },
+  "rows": [
+    {
+      "name": "ponder",
+      "tenthsOfASecond": 32
+    },
+    {
+      "name": "done",
+      "tenthsOfASecond": 30
+    },
+    {
+      "name": "sleep",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "spent",
+      "tenthsOfASecond": 240
+    },
+    {
+      "name": "compact",
+      "tenthsOfASecond": 45
+    },
+    {
+      "name": "idle",
+      "tenthsOfASecond": 10
+    },
+    {
+      "name": "think, computer 1",
+      "tenthsOfASecond": 32
+    },
+    {
+      "name": "think, computer 2",
+      "tenthsOfASecond": 32
+    },
+    {
+      "name": "think, computer 3",
+      "tenthsOfASecond": 32
+    },
+    {
+      "name": "think, computer 4",
+      "tenthsOfASecond": 32
+    },
+    {
+      "name": "think, computer 5",
+      "tenthsOfASecond": 32
+    },
+    {
+      "name": "command, computer 1",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "command, computer 2",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "command, computer 3",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "command, computer 4",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "command, computer 5",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "reply, computer 1",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "reply, computer 2",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "reply, computer 3",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "reply, computer 4",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "reply, computer 5",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "code, computer 1",
+      "tenthsOfASecond": 56
+    },
+    {
+      "name": "code, computer 2",
+      "tenthsOfASecond": 56
+    },
+    {
+      "name": "code, computer 3",
+      "tenthsOfASecond": 56
+    },
+    {
+      "name": "code, computer 4",
+      "tenthsOfASecond": 56
+    },
+    {
+      "name": "code, computer 5",
+      "tenthsOfASecond": 56
+    },
+    {
+      "name": "read, computer 1",
+      "tenthsOfASecond": 49
+    },
+    {
+      "name": "read, computer 2",
+      "tenthsOfASecond": 49
+    },
+    {
+      "name": "read, computer 3",
+      "tenthsOfASecond": 49
+    },
+    {
+      "name": "read, computer 4",
+      "tenthsOfASecond": 49
+    },
+    {
+      "name": "read, computer 5",
+      "tenthsOfASecond": 49
+    },
+    {
+      "name": "web, computer 1",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "web, computer 2",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "web, computer 3",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "web, computer 4",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "web, computer 5",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "stuck, computer 1",
+      "tenthsOfASecond": 140
+    },
+    {
+      "name": "stuck, computer 2",
+      "tenthsOfASecond": 140
+    },
+    {
+      "name": "stuck, computer 3",
+      "tenthsOfASecond": 140
+    },
+    {
+      "name": "stuck, computer 4",
+      "tenthsOfASecond": 140
+    },
+    {
+      "name": "stuck, computer 5",
+      "tenthsOfASecond": 140
+    },
+    {
+      "name": "team",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "team, no room",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "Looks around",
+      "tenthsOfASecond": 36
+    },
+    {
+      "name": "Looks at the message box",
+      "tenthsOfASecond": 30
+    },
+    {
+      "name": "Yawns",
+      "tenthsOfASecond": 34
+    },
+    {
+      "name": "Stretches",
+      "tenthsOfASecond": 36
+    },
+    {
+      "name": "Taps his foot",
+      "tenthsOfASecond": 40
+    },
+    {
+      "name": "Sways",
+      "tenthsOfASecond": 48
+    },
+    {
+      "name": "Hums a tune",
+      "tenthsOfASecond": 56
+    },
+    {
+      "name": "Waves",
+      "tenthsOfASecond": 30
+    },
+    {
+      "name": "Has a coffee",
+      "tenthsOfASecond": 80
+    },
+    {
+      "name": "Reads a little book",
+      "tenthsOfASecond": 100
+    },
+    {
+      "name": "Meets a butterfly",
+      "tenthsOfASecond": 100
+    },
+    {
+      "name": "Sits down for a bit",
+      "tenthsOfASecond": 96
+    },
+    {
+      "name": "Goes for a little stroll",
+      "tenthsOfASecond": 84
+    },
+    {
+      "name": "Sneezes",
+      "tenthsOfASecond": 40
+    },
+    {
+      "name": "Balances on one side",
+      "tenthsOfASecond": 56
+    },
+    {
+      "name": "Bounces a ball",
+      "tenthsOfASecond": 72
+    },
+    {
+      "name": "Watches a sprout grow",
+      "tenthsOfASecond": 110
+    },
+    {
+      "name": "Listens to music",
+      "tenthsOfASecond": 84
+    },
+    {
+      "name": "Catches a leaf on his head",
+      "tenthsOfASecond": 84
+    },
+    {
+      "name": "Hides, then peeks",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "Scratches his head",
+      "tenthsOfASecond": 36
+    },
+    {
+      "name": "Turns round",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "Blows a bubble",
+      "tenthsOfASecond": 60
+    },
+    {
+      "name": "Sweeps up",
+      "tenthsOfASecond": 80
+    },
+    {
+      "name": "Arrives: Climbs up",
+      "tenthsOfASecond": 17
+    },
+    {
+      "name": "Arrives: Drops in",
+      "tenthsOfASecond": 10
+    },
+    {
+      "name": "Arrives: Switches on",
+      "tenthsOfASecond": 10
+    },
+    {
+      "name": "Arrives: Comes up in a lift",
+      "tenthsOfASecond": 19
+    },
+    {
+      "name": "Arrives: Pops up and waves",
+      "tenthsOfASecond": 13
+    },
+    {
+      "name": "Arrives: Springs up",
+      "tenthsOfASecond": 15
+    },
+    {
+      "name": "Arrives: Sprouts",
+      "tenthsOfASecond": 18
+    },
+    {
+      "name": "Arrives: Builds up",
+      "tenthsOfASecond": 13
+    },
+    {
+      "name": "Arrives: Is delivered",
+      "tenthsOfASecond": 19
+    }
+  ]
+}

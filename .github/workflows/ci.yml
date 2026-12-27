@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint:firefox
+      - run: npm run package
+      - name: The source package builds the same extension
+        run: |
+          mkdir "$RUNNER_TEMP/source" && unzip -q artifacts/busy-critters-source-*.zip -d "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source" && npm ci && npm run build -- --as-is
+          diff -r dist "$GITHUB_WORKSPACE/dist"
+      - uses: actions/upload-artifact@v7
+        with: { name: extensions, path: artifacts/, if-no-files-found: error }
+
+  chromium:
+    name: Chromium (Chrome, Edge, Brave, Opera)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium
+      - run: npm run build
+      - run: npm run test:chromium
+
+  firefox:
+    name: Gecko (Firefox)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:firefox
+
+  safari:
+    name: WebKit (Safari)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - name: Make the app around it, and build that without a signature
+        run: bash scripts/safari.sh

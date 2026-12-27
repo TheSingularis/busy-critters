@@ -5,7 +5,8 @@ import { actForTool } from 'upstream/acts'
 /** What `tap.ts` reports. Never any text: only that something began or ended, and the names of tools. */
 export type News =
   | { k: 'start'; id: number }
-  | { k: 'thinking' | 'text'; id: number }
+  | { k: 'thinking'; id: number }
+  | { k: 'text'; id: number }
   | { k: 'tool'; id: number; tool: string; name: string }
   | { k: 'result'; id: number; tool: string; isBad: boolean }
   | { k: 'end'; id: number; how: 'done' | 'cut' | 'error' | 'limit' | 'offline' }

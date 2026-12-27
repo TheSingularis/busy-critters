@@ -1,0 +1,139 @@
+/** The built extension in a real Chromium. Set CHROMIUM to use a browser of your own. */
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { after, before, describe, test } from 'node:test'
+import { join } from 'node:path'
+import { chromium } from 'playwright-core'
+import { ROOT } from '../../scripts/lib.mjs'
+import { CHARACTERS } from '../../dist-dev/testing.mjs'
+import { read } from '../png.mjs'
+import { ACTS, serve, until, wait, WHOLE } from './server.mjs'
+
+const extension = join(ROOT, 'dist/chromium')
+/** Chromium gives an unpacked extension an id made from where it is. */
+const id = [...createHash('sha256').update(extension).digest('hex').slice(0, 32)].map(digit => String.fromCharCode(97 + parseInt(digit, 16))).join('')
+let server, browser, page
+const errors = []
+before(async () => {
+  server = await serve()
+  browser = await chromium.launchPersistentContext('', {
+    ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : { channel: 'chromium' }),
+    headless: true,
+    ignoreHTTPSErrors: true,
+    viewport: { width: 900, height: 500 },
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--host-resolver-rules=MAP claude.ai 127.0.0.1', '--no-proxy-server'],
+  })
+  page = await browser.newPage()
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto(server.url)
+})
+after(async () => {
+  await browser?.close()
+  server?.close()
+})
+const act = () => page.evaluate(() => document.querySelector('busy-critters')?.dataset.act)
+const place = () => page.evaluate(() => {
+  const host = document.querySelector('busy-critters')
+  if (host === null || getComputedStyle(host).display === 'none') return null
+  const { left, top, right, bottom } = host.getBoundingClientRect()
+  return { left, top, right, bottom, box: document.querySelector('#box').getBoundingClientRect().toJSON() }
+})
+/** The colours in his picture, and only there. */
+const colors = async () => {
+  const { left, top, right, bottom } = await place()
+  return read(await page.screenshot({ clip: { x: left, y: top, width: right - left, height: bottom - top } })).colors()
+}
+const settings = async work => {
+  const popup = await browser.newPage()
+  popup.on('pageerror', error => errors.push(error.message))
+  await popup.goto(`chrome-extension://${id}/popup.html`)
+  try {
+    return await work(popup)
+  } finally {
+    await popup.close()
+  }
+}
+const isThere = body => async () => (await colors()).has(body)
+
+describe('in Chromium', { timeout: 120_000 }, () => {
+  test('he turns up on the message box, near its right end', async () => {
+    const at = await until(place, found => found !== null)
+    assert.ok(Math.abs(at.bottom - at.box.top) < 1)
+    assert.ok(Math.abs(at.box.right - 12 - at.right) < 1)
+    assert.equal(await until(isThere(CHARACTERS[0].body), Boolean), true)
+  })
+  test('he goes with the box as it grows', async () => {
+    await page.evaluate(() => { document.querySelector('[data-testid="chat-input"]').style.minHeight = '120px' })
+    const at = await until(place, found => Math.abs(found.bottom - found.box.top) < 1)
+    assert.ok(Math.abs(at.bottom - at.box.top) < 1)
+  })
+  test('he acts out an answer, and the page gets all of it', async () => {
+    await page.evaluate(() => { said.length = 0; void send('whole') })
+    const acts = []
+    await until(act, now => { if (acts.at(-1) !== now) acts.push(now); return now === 'done' })
+    assert.deepEqual(acts.filter(one => one !== 'idle' && one !== 'think'), ACTS)
+    assert.equal(await until(() => page.evaluate(() => window.got), Boolean), WHOLE)
+  })
+  test('no words of it are passed on', async () => {
+    const said = await page.evaluate(() => window.said.join())
+    assert.match(said, /web_search/)
+    assert.doesNotMatch(said, /PRIVATE/)
+  })
+  test('when the page stops reading he pauses, and the request closes', async () => {
+    const { closed } = server.state
+    await page.evaluate(() => { void send('hang') })
+    assert.equal(await until(act, now => now === 'web'), 'web')
+    await wait(800)
+    await page.evaluate(() => { void reader.cancel() })
+    assert.equal(await until(act, now => now === 'pause'), 'pause')
+    assert.equal(await until(() => server.state.closed, now => now > closed), closed + 1)
+  })
+  test('out of usage', async () => {
+    await page.evaluate(() => { void send('limit') })
+    assert.equal(await until(act, now => now === 'spent'), 'spent')
+  })
+  test('only he can be clicked, not the page around him', async () => {
+    const reach = () => page.evaluate(() => document.querySelector('busy-critters').style.pointerEvents)
+    const { right, bottom } = await place()
+    const each = await page.evaluate(() => Math.max(1, Math.round(1.5 * devicePixelRatio)) / devicePixelRatio)
+    await until(async () => { await page.mouse.move(right - (96 - 36) * each, bottom - 10 * each); return reach() }, now => now === 'auto')
+    assert.equal(await reach(), 'auto')
+    await page.mouse.click(right - (96 - 36) * each, bottom - 10 * each)
+    await page.mouse.move(right - 2, bottom - 90)
+    assert.equal(await reach(), 'none')
+  })
+  test('the settings show everyone', async () => {
+    await settings(async popup => {
+      assert.deepEqual(await popup.locator('#characters label').allInnerTexts(), CHARACTERS.map(({ name }) => name))
+      assert.equal(await popup.locator('input[value="tabby"]').isChecked(), true)
+      const pictures = await popup.evaluate(() => [...document.querySelectorAll('canvas')].map(canvas => canvas.toDataURL()))
+      assert.equal(new Set(pictures).size, CHARACTERS.length)
+    })
+  })
+  for (const { id: who, name, body } of [...CHARACTERS].reverse()) test(`he becomes the ${name.toLowerCase()} at once, and it is kept`, async () => {
+    await settings(popup => popup.locator(`label:has(input[value="${who}"])`).click())
+    assert.equal(await until(isThere(body), Boolean), true)
+    await settings(async popup => assert.equal(await until(() => popup.locator(`input[value="${who}"]`).isChecked(), Boolean), true))
+  })
+  test('the size', async () => {
+    const tall = async () => { const { top, bottom } = await place(); return bottom - top }
+    await settings(popup => popup.locator('#size').selectOption('small'))
+    const small = await until(tall, now => now === 48)
+    await settings(popup => popup.locator('#size').selectOption('large'))
+    assert.deepEqual([small, await until(tall, now => now === 96)], [48, 96])
+  })
+  test('switched off he is gone, and switched on he is back', async () => {
+    await settings(popup => popup.locator('#on').click())
+    assert.equal(await until(place, found => found === null), null)
+    await settings(popup => popup.locator('#on').click())
+    assert.notEqual(await until(place, found => found !== null), null)
+  })
+  test('a page without a message box stays as it is', async () => {
+    const other = await browser.newPage()
+    await other.goto(server.url.replace('new', 'bare'))
+    await wait(1200)
+    assert.equal(await other.locator('busy-critters').count(), 0)
+    await other.close()
+  })
+  test('nothing went wrong on the way', () => assert.deepEqual(errors, []))
+})

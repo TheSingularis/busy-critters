@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ES2023", "module": "ESNext", "moduleResolution": "bundler", "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "strict": true, "noEmit": true, "skipLibCheck": true, "types": [],
+    "paths": { "upstream/*": ["./.upstream/hooks/*"], "upstream-types": ["./.upstream/types/index.d.ts"], "claude-code": ["./src/claude-code.d.ts"] }
+  },
+  "include": ["src"]
+}

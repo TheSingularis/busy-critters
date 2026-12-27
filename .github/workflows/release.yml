@@ -1,0 +1,102 @@
+# Runs when a version tag is pushed, such as v1.0.0. It always makes a GitHub release. It only sends the new version to a
+# store once that store is switched on with a repository variable. PUBLISHING.md says how.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: GitHub release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - name: The tag is the version in package.json
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - run: npm ci
+      - run: npm test
+      - run: npx playwright-core install --with-deps chromium
+      - run: npm run test:chromium
+      - run: npm run lint:firefox
+      - run: npm run package
+      - uses: actions/upload-artifact@v7
+        with: { name: extensions, path: artifacts/, if-no-files-found: error }
+      - run: gh release create "$GITHUB_REF_NAME" artifacts/*.zip --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  chrome:
+    name: Chrome Web Store
+    needs: release
+    if: vars.PUBLISH_CHROME == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v8
+        with: { name: extensions, path: artifacts }
+      - run: node scripts/publish.mjs chrome artifacts/busy-critters-chromium-*.zip
+        env:
+          CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
+          CHROME_EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
+          CHROME_SERVICE_ACCOUNT: ${{ secrets.CHROME_SERVICE_ACCOUNT }}
+
+  edge:
+    name: Microsoft Edge Add-ons
+    needs: release
+    if: vars.PUBLISH_EDGE == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v8
+        with: { name: extensions, path: artifacts }
+      - run: node scripts/publish.mjs edge artifacts/busy-critters-chromium-*.zip
+        env:
+          EDGE_PRODUCT_ID: ${{ vars.EDGE_PRODUCT_ID }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+
+  firefox:
+    name: Firefox Add-ons
+    needs: release
+    if: vars.PUBLISH_FIREFOX == 'listed' || vars.PUBLISH_FIREFOX == 'unlisted'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v8
+        with: { name: extensions, path: artifacts }
+      - run: mkdir extension && unzip -q artifacts/busy-critters-firefox-*.zip -d extension
+      - name: Send it to Mozilla
+        # A listed version can take long to be approved, so that isn't waited for. An unlisted one comes back signed.
+        run: >
+          npx --yes web-ext@10.10.0 sign --source-dir extension --artifacts-dir signed --channel "$CHANNEL"
+          --upload-source-code artifacts/busy-critters-source-*.zip
+          --approval-timeout "$([ "$CHANNEL" = listed ] && echo 0 || echo 900000)"
+        env:
+          CHANNEL: ${{ vars.PUBLISH_FIREFOX }}
+          WEB_EXT_API_KEY: ${{ secrets.AMO_API_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+      - name: Add the signed file to the GitHub release
+        if: vars.PUBLISH_FIREFOX == 'unlisted'
+        run: gh release upload "$GITHUB_REF_NAME" signed/*.xpi
+        env:
+          GH_TOKEN: ${{ github.token }}

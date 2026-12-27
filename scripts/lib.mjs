@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const UP = join(ROOT, '.upstream')
 export const PATCHES = join(ROOT, 'patches')
+export const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
 const LOCK = join(ROOT, 'upstream.json')
 export const lock = () => JSON.parse(readFileSync(LOCK, 'utf8'))
 export const saveLock = value => writeFileSync(LOCK, `${JSON.stringify(value, null, 2)}\n`)

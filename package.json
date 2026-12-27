@@ -1,16 +1,33 @@
 {
-  "name": "busy-owl",
-  "version": "0.1.0",
+  "name": "busy-critters",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "A small owl on the claude.ai message box who acts out what Claude is doing. Built on the busy-clawd animation engine.",
+  "description": "A small animal on the claude.ai message box that acts out what Claude is doing.",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node scripts/build.mjs && node --test \"test/*.test.mjs\"",
+    "typecheck": "tsc -p .",
+    "test": "npm run build && npm run typecheck && npm run test:unit",
+    "test:unit": "node --test \"test/unit/*.test.mjs\"",
+    "coverage": "npm run build && node --test --experimental-test-coverage --test-coverage-include=\"dist-dev/testing.mjs\" --test-coverage-include=\"scripts/**\" \"test/unit/*.test.mjs\"",
+    "test:e2e": "npm run build && npm run test:chromium && npm run test:firefox",
+    "test:chromium": "node --test test/e2e/chromium.test.mjs",
+    "test:firefox": "node --test test/e2e/firefox.test.mjs",
+    "lint:firefox": "npx --yes web-ext@10.10.0 lint --source-dir dist/firefox",
+    "package": "npm run build && node scripts/package.mjs",
+    "sprites": "npm run build && node scripts/sprites.mjs",
     "update": "node scripts/update.mjs",
     "patch:save": "node scripts/patch-save.mjs",
     "reviewed": "node scripts/audit.mjs --accept"
   },
-  "devDependencies": { "esbuild": "0.28.2" }
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "^1.66.1",
+    "selenium-webdriver": "^4.55.0",
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=22.2"
+  }
 }
