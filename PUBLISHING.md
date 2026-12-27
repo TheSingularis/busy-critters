@@ -85,7 +85,7 @@ The API key has an expiry date. Replace it before then.
 
 ## Safari
 
-Safari is experimental. The pipeline builds the app, but nobody has tested the extension in Safari yet. Apple's packager warns that it does not know the `world` setting in the manifest, although MDN lists it for Safari 18. Without it, the critter follows only the stop button. Test this before you submit.
+Safari is experimental. Until version 1.0, the pipeline builds the app only when you start the `CI` workflow by hand: open **Actions > CI**, then select **Run workflow**. Nobody has tested the extension in Safari yet. Apple's packager warns that it does not know the `world` setting in the manifest, although MDN lists it for Safari 18. Without it, the critter follows only the stop button. Test this before you submit.
 
 Cost: membership of the Apple Developer Program, US$99 for each year. You do not need a Mac.
 
