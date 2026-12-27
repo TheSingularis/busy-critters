@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Your critter now follows project chats, their threads and Claude Code on the web, not only ordinary chats
+- When Claude messages another thread, your critter hands over a letter, and it reads the letters that come back
+- Messages to a subagent go by paper plane or by a call
+- New scenes: a command left running in the background, a conversation being compacted, and a lost connection
+- Many more tools have the right action. Before, most connectors showed a terminal, even when Claude wrote a message
+
 ## 0.2.0
 
 - Nine characters, with a picker in the settings: five cats, a dog, a penguin, a rabbit and an owl

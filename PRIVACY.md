@@ -1,20 +1,24 @@
 # Privacy policy
 
-Last updated: 26 December 2026
+Last updated: 27 December 2026
 
 Busy Critters does not collect, store, sell or share any personal data. It makes no network requests of its own.
 
 ## What it reads
 
-The extension runs only on `https://claude.ai`. To know what Claude is doing, it reads a copy of the reply stream inside your browser. That stream includes the text of the reply.
+The extension runs only on `https://claude.ai`. To know what Claude is doing, it reads a copy of what the page receives about Claude's work, inside your browser. That includes the text of the messages.
 
 The extension uses only these parts of it:
 
 - the type of each event, such as "thinking", "text" or "tool"
 - the names of the tools that Claude uses, such as `web_search`, and their ids
+- the names and ids of subagents, and which one a message is for
+- whether a message comes from another thread. To know this, it looks at how the message begins
 - whether a reply finished, stopped or failed
 
-It does not keep the text of your messages or of the replies, and does not pass it on. It also looks at the page to find the message box and the stop button.
+It does not keep the text of your messages or of the replies, and does not pass it on. It also looks at the page to find the message box and the stop button, and at how much text there is on the page, to know when a reply is being written.
+
+The page's console has a command, `busyCritters()`, for reports of problems. It runs only if you type it, and shows kinds of events and labels of buttons. It sends nothing.
 
 ## What it stores
 

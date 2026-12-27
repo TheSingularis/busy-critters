@@ -1,6 +1,6 @@
 /** Puts him on the message box, and passes on what `tap.ts` and the page itself say. */
 import { Brain } from './brain'
-import type { News } from './brain'
+import type { News } from './news'
 import { become, DEFAULT } from './characters'
 import { Pet } from './pet'
 
@@ -12,6 +12,8 @@ const INSET = 12
 const PAGE = {
   input: ['[data-testid="chat-input"]', 'div.ProseMirror[contenteditable="true"]'],
   stop: ['[data-testid="chat-input-stop"]', 'button[aria-label="Stop response"]'],
+  /** What a stop button in the message box may be called, where it is none of those. The microphone has one too. */
+  stops: /^(stop|interrupt)\b(?!.*(record|dictat|listen|voice|mic))/i,
   writing: '[data-is-streaming="true"]',
 }
 
@@ -36,6 +38,43 @@ const boxOf = (input: Element): Element => {
     if (parseFloat(style.borderTopLeftRadius) >= 6 && isDrawn && one.getBoundingClientRect().height < innerHeight * 0.7) box = one
   }
   return box
+}
+
+/** Whether a picture is nothing but a filled square, as on a stop button in any language. */
+const isSquare = (svg: SVGSVGElement): boolean => {
+  const shapes = [...svg.querySelectorAll<SVGGeometryElement>('path, rect, circle, line, polyline, polygon, ellipse')]
+  const [shape] = shapes
+  if (shapes.length !== 1 || shape === undefined) return false
+  const { x, y, width, height } = shape.getBBox()
+  if (width === 0 || Math.abs(width - height) > width * 0.1) return false
+
+  return [[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]].every(([across = 0, down = 0]) => shape.isPointInFill(new DOMPoint(x + width * across, y + height * down)))
+}
+/** How the stop button was found, if there is one. */
+const stopIn = (box: Element | undefined): 'name' | 'label' | 'shape' | undefined => {
+  if (find(PAGE.stop) !== undefined) return 'name'
+  const buttons = [...(box?.querySelectorAll('button') ?? [])].filter(isShown)
+  if (buttons.some(one => PAGE.stops.test(one.getAttribute('aria-label') ?? one.title) || /(^|-)(stop|interrupt)(-|$)/.test(one.dataset.testid ?? ''))) return 'label'
+  // A label that says something else, such as that the microphone is on, counts for more than the picture.
+  return buttons.some(one => !/record|dictat|listen|voice|mic/i.test(one.getAttribute('aria-label') ?? '') && [...one.querySelectorAll('svg')].some(isSquare)) ? 'shape' : undefined
+}
+
+/** A reply adds this many letters to the page between two looks, twice in a row, and may rest for so long, in milliseconds. */
+const LETTERS = 6
+const RESTS = 2500
+let long = 0
+let growing = 0
+let grewAt = Number.NEGATIVE_INFINITY
+/** Whether an answer is being written. Where the page doesn't say, by how much text there is: its length is all that is looked at. */
+const isWriting = (box: Element | undefined, now: number): boolean => {
+  if (document.querySelector(PAGE.writing) !== null) return true
+  const page = document.querySelector('main') ?? document.body
+  const length = (page.textContent?.length ?? 0) - (box !== undefined && page.contains(box) ? (box.textContent?.length ?? 0) : 0)
+  growing = length - long >= LETTERS ? growing + 1 : 0
+  long = length
+  if (growing >= 2) grewAt = now
+
+  return now - grewAt < RESTS
 }
 
 const settings: { on: boolean; size: string; character: unknown; arrival?: unknown } = { on: true, size: 'medium', character: DEFAULT }
@@ -99,7 +138,11 @@ void chrome.storage.local.get(['on', 'size', 'character', 'arrival']).then(kept 
   setInterval(() => {
     const input = find(PAGE.input)
     box = input && boxOf(input)
-    const letGo = brain.look(find(PAGE.stop) !== undefined, document.querySelector(PAGE.writing) !== null, performance.now())
+    const now = performance.now()
+    const stop = stopIn(box)
+    host.dataset.stop = stop ?? ''
+    // Without a stop button nobody asks, and a long chat need not be measured.
+    const letGo = brain.look(stop !== undefined, stop !== undefined && isWriting(box, now), now)
     if (letGo.length > 0) window.postMessage({ from: `${FROM}-back`, letGo }, location.origin)
   }, 400)
   setInterval(place, 50)

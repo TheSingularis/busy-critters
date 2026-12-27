@@ -1,26 +1,12 @@
 /** Turns what the page says Claude is doing into upstream's `Doing`, which is all the character knows. No page access here. */
-import type { Act, Cut, Doing, OwnWork } from 'upstream-types'
-import { actForTool } from 'upstream/acts'
-
-/** What `tap.ts` reports. Never any text: only that something began or ended, and the names of tools. */
-export type News =
-  | { k: 'start'; id: number }
-  | { k: 'thinking'; id: number }
-  | { k: 'text'; id: number }
-  | { k: 'tool'; id: number; tool: string; name: string }
-  | { k: 'result'; id: number; tool: string; isBad: boolean }
-  | { k: 'end'; id: number; how: 'done' | 'cut' | 'error' | 'limit' | 'offline' }
-
-/** claude.ai's own tools, where upstream's rules (made for Claude Code) would show something else. */
-const HERE: readonly (readonly [RegExp, Act])[] = [
-  [/^(artifacts?|repl|str_replace|create_file|present_files)$/, 'code'],
-  [/image_search|extended_search/, 'web'],
-]
-export const actFor = (tool: string): Act | undefined => HERE.find(([name]) => name.test(tool))?.[1] ?? actForTool(tool)
+import type { Act, Cut, Doing, Mail, OwnWork, Shell } from 'upstream-types'
+import { actFor, isLetter } from './acts'
+import type { News } from './news'
 
 /** The stop button has to be there, or gone, this long before it counts, in milliseconds. */
 const SURE = 1200
 const KEPT = 24
+const LETTERS_KEPT = 8
 
 export class Brain {
   private act: Act = 'idle'
@@ -28,75 +14,176 @@ export class Brain {
   private computer = 0
   private born = 0
   private isAtDesk = false
-  private open = new Set<number>()
+  /** The streams with an answer going on, and whether each is a thread's. */
+  private open = new Map<number, boolean>()
   private running = new Map<string, Act>()
+  /** The agents at work, by the call that started each, and the number that each was given. */
   private helpers = new Map<string, number>()
+  /** Every number by what the agent may be written to as: its call, its task and its name. */
+  private numbers = new Map<string, number>()
+  /** Agents and commands that go on in the background, by task. An agent has its call with it. */
+  private left = new Map<string, string | undefined>()
+  private shell: Shell | undefined
   private cut: { id: number; how: Cut }[] = []
+  private mail: Mail[] = []
+  /** Messages on their way out, by call, and whom each is for. */
+  private sending = new Map<string, string | undefined>()
+  private hasLetter = false
+  private isCompacted: boolean | undefined
   /** The page's own signs, for when there is no stream to follow, such as after a reload. */
   private isByPage = false
   private sawStop = false
   private changedAt = 0
+  private at = 0
   private wasBusy = false
 
   constructor(private tell: (doing: Doing) => void, private random: () => number = Math.random) {}
 
   now(): Doing {
-    return { act: this.act, task: this.task, computer: this.computer, helpers: [...this.helpers.values()], born: this.born, ...(this.cut.length > 0 && { cut: [...this.cut] }) }
+    const { act, task, computer, helpers, born, cut, mail, shell, isCompacted } = this
+
+    return {
+      act, task, computer, helpers: [...helpers.values()], born,
+      ...(cut.length > 0 && { cut: [...cut] }),
+      ...(mail.length > 0 && { mail: [...mail] }),
+      ...(shell !== undefined && { shell }),
+      ...(isCompacted !== undefined && { isCompacted }),
+    }
   }
   private show(act: Act): void {
     if (act === 'command' || act === 'reply' || act === 'code' || act === 'read' || act === 'web') this.task = act
-    if (act !== 'ponder' && act !== 'idle' && act !== 'done' && act !== 'spent') this.isAtDesk = true
+    if (act !== 'ponder' && act !== 'idle' && act !== 'done' && act !== 'spent' && act !== 'compact') this.isAtDesk = true
     this.act = act
     this.tell(this.now())
   }
   private think(): void {
-    this.show([...this.running.values()].findLast(act => act !== 'team') ?? (this.helpers.size > 0 ? 'team' : this.isAtDesk ? 'think' : 'ponder'))
+    const acts = [...this.running.values()]
+    this.show(acts.findLast(act => act !== 'team') ?? acts.at(-1) ?? (this.isAtDesk ? 'think' : 'ponder'))
   }
   private begin(): void {
     // Another request right after the last one carries on with it, at the same computer.
-    if (this.act === 'idle' || this.act === 'done' || this.act === 'pause' || this.act === 'lost' || this.act === 'spent') {
+    if (this.helpers.size === 0 && ['idle', 'done', 'pause', 'lost', 'spent', 'compact'].includes(this.act)) {
       this.computer = Math.floor(this.random() * 5)
       this.isAtDesk = false
     }
+    if (this.hasLetter) this.post('in')
     this.think()
   }
   private finish(act: Act, how?: Cut): void {
     this.running.clear()
-    if (how !== undefined) this.cut = [...this.cut, ...[...this.helpers.values()].map(id => ({ id, how }))].slice(-KEPT)
-    this.helpers.clear()
+    this.sending.clear()
+    // Those in the background go on without him.
+    const goOn = new Set(this.left.values())
+    for (const [call, id] of this.helpers) {
+      if (goOn.has(call)) continue
+      this.helpers.delete(call)
+      if (how !== undefined) this.cutOff(id, how)
+    }
     this.isByPage = this.sawStop = false
-    this.show(act)
+    // The stop button may take a moment to go as well.
+    this.changedAt = this.at
+    this.show(this.helpers.size > 0 && act === 'done' ? 'team' : act)
+  }
+  private cutOff(id: number, how: Cut): void {
+    this.cut = [...this.cut, { id, how }].slice(-KEPT)
+  }
+  private join(call: string, ...names: (string | undefined)[]): void {
+    const id = this.helpers.get(call) ?? this.numbers.get(call) ?? this.born++
+    this.helpers.set(call, id)
+    for (const name of [call, ...names]) if (name !== undefined) this.numbers.set(name, id)
+    this.cut = this.cut.filter(one => one.id !== id)
+  }
+  /** A message went out or came in. He sits down to it. */
+  private post(way: Mail['way'], to?: number): void {
+    this.hasLetter = false
+    this.mail = [...this.mail, { id: (this.mail.at(-1)?.id ?? 0) + 1, way, ...(to !== undefined && { to }) }].slice(-LETTERS_KEPT)
+    this.isAtDesk = true
   }
 
   hear(news: News): void {
     if (news.k === 'start') {
-      this.open.add(news.id)
+      const isKnown = this.open.has(news.id)
+      this.open.set(news.id, news.isLong === true)
       this.isByPage = this.sawStop = false
-      return this.begin()
+      return isKnown ? this.think() : this.begin()
     }
+    if (this.hearAnytime(news)) return
     // One that was given up on may still have something to say.
     if (!this.open.has(news.id)) return
     if (news.k === 'thinking') this.think()
     else if (news.k === 'text') this.show('reply')
+    else if (news.k === 'wait') this.show('pause')
+    else if (news.k === 'stuck') this.show('stuck')
+    else if (news.k === 'limit') this.show('spent')
     else if (news.k === 'tool') {
       const act = actFor(news.name)
+      if (isLetter(news.name)) this.sending.set(news.tool, news.to)
       if (act === undefined) return
       this.running.set(news.tool, act)
-      if (act === 'team') this.helpers.set(news.tool, this.born++)
+      if (act === 'team') this.join(news.tool, news.named)
       this.show(act)
     } else if (news.k === 'result') {
+      if (this.sending.has(news.tool)) {
+        const to = this.sending.get(news.tool)
+        if (!news.isBad) this.post('out', to === undefined ? undefined : this.numbers.get(to))
+        this.sending.delete(news.tool)
+      }
       const helper = this.helpers.get(news.tool)
-      if (helper !== undefined && news.isBad) this.cut = [...this.cut, { id: helper, how: 'failed' as const }].slice(-KEPT)
-      this.helpers.delete(news.tool)
+      if (helper !== undefined && news.isBad) this.cutOff(helper, 'failed')
+      if (news.isBad || ![...this.left.values()].includes(news.tool)) this.helpers.delete(news.tool)
       this.running.delete(news.tool)
       this.think()
-    } else {
+    } else if (news.k === 'end') {
       this.open.delete(news.id)
       if (this.open.size > 0) return
       if (news.how === 'done') this.finish('done')
+      else if (news.how === 'old') this.finish('idle')
       else if (news.how === 'cut') this.finish(this.isAtDesk ? 'pause' : 'idle', 'stopped')
       else this.finish(news.how === 'limit' ? 'spent' : 'lost', 'failed')
     }
+  }
+  /** What may also happen between two answers. Says whether it was any of that. */
+  private hearAnytime(news: News): boolean {
+    const isAnswering = this.open.size > 0
+    if (news.k === 'letter') {
+      this.hasLetter = true
+      if (!isAnswering) return true
+      this.post('in')
+      this.act === 'ponder' ? this.think() : this.tell(this.now())
+    } else if (news.k === 'compact') {
+      this.isCompacted = false
+      this.show('compact')
+    } else if (news.k === 'compacted') {
+      this.isCompacted = news.isGood
+      if (this.act !== 'compact') this.tell(this.now())
+      else isAnswering ? this.think() : this.show('idle')
+    } else if (news.k === 'left') {
+      if (news.what === 'agent') {
+        const call = news.tool ?? news.task
+        this.left.set(news.task, call)
+        this.join(call, news.task)
+        if (!isAnswering) this.act = 'team'
+      } else {
+        this.left.set(news.task, undefined)
+        this.shell = 'running'
+      }
+      this.show(this.act)
+    } else if (news.k === 'ended') {
+      if (!this.left.has(news.task)) return true
+      const call = this.left.get(news.task)
+      this.left.delete(news.task)
+      if (call !== undefined) {
+        const id = this.helpers.get(call)
+        this.helpers.delete(call)
+        if (id !== undefined && news.how !== 'completed') this.cutOff(id, news.how)
+        // Nobody is left for him to keep an eye on.
+        if (!isAnswering && this.act === 'team' && this.helpers.size === 0) this.act = 'idle'
+        // Only the last command shows how it went.
+      } else if (![...this.left.values()].includes(undefined)) this.shell = news.how
+      this.tell(this.now())
+    } else return false
+
+    return true
   }
 
   /**
@@ -104,13 +191,16 @@ export class Brain {
    * written. Answers the streams that are to be let go of, because the page has stopped while they still run.
    */
   look(isBusy: boolean, isWriting: boolean, at: number): number[] {
+    this.at = at
     if (isBusy !== this.wasBusy) this.changedAt = at
     this.wasBusy = isBusy
     const isSure = at - this.changedAt >= SURE
     if (this.open.size > 0) {
+      // A thread says by itself when it is over, and its button makes way for another as soon as someone types.
+      if ([...this.open.values()].includes(true)) return []
       this.sawStop ||= isBusy
       if (isBusy || !this.sawStop || !isSure) return []
-      const ids = [...this.open]
+      const ids = [...this.open.keys()]
       this.open.clear()
       this.finish(this.isAtDesk ? 'pause' : 'idle', 'stopped')
       return ids
@@ -120,7 +210,7 @@ export class Brain {
         this.isByPage = true
         this.begin()
       }
-      if (isWriting && this.act !== 'reply') this.show('reply')
+      if (isWriting !== (this.act === 'reply')) isWriting ? this.show('reply') : this.think()
     } else if (!isBusy && this.isByPage) this.finish('done')
     return []
   }

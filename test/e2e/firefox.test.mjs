@@ -8,7 +8,7 @@ import { Builder } from 'selenium-webdriver'
 import firefox from 'selenium-webdriver/firefox.js'
 import { ROOT } from '../../scripts/lib.mjs'
 import { zip } from '../../scripts/files.mjs'
-import { ACTS, serve, until, WHOLE } from './server.mjs'
+import { ACTS, serve, THREAD_ACTS, until, WHOLE } from './server.mjs'
 
 let server, driver, dir
 before(async () => {
@@ -53,6 +53,16 @@ describe('in Firefox', { timeout: 120_000 }, () => {
     const said = await driver.executeScript('return said.join()')
     assert.match(said, /web_search/)
     assert.doesNotMatch(said, /PRIVATE/)
+  })
+  for (const how of ['stream', 'socket', 'events']) test(`he acts out a thread that comes by ${how}`, async () => {
+    await driver.executeScript(`acts.length = 0; void follow('${how}')`)
+    const acts = await until(() => driver.executeScript('return acts'), now => now.includes('done'))
+    assert.deepEqual(acts.filter(one => one !== 'think'), THREAD_ACTS)
+  })
+  test('he goes by the page when nothing else tells', async () => {
+    await driver.executeScript('acts.length = 0; write()')
+    const acts = await until(() => driver.executeScript('return acts'), now => now.includes('done'), 12_000)
+    assert.deepEqual(acts, ['ponder', 'reply', 'done'])
   })
   // Firefox itself keeps a request open after its reader is cancelled, also without any extension. So only this much here.
   test('when the page stops reading he pauses', async () => {

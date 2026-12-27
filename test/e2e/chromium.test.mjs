@@ -7,7 +7,7 @@ import { chromium } from 'playwright-core'
 import { ROOT } from '../../scripts/lib.mjs'
 import { CHARACTERS } from '../../dist-dev/testing.mjs'
 import { read } from '../png.mjs'
-import { ACTS, serve, until, wait, WHOLE } from './server.mjs'
+import { ACTS, serve, THREAD_ACTS, until, wait, WHOLE } from './server.mjs'
 
 const extension = join(ROOT, 'dist/chromium')
 /** Chromium gives an unpacked extension an id made from where it is. */
@@ -99,6 +99,24 @@ describe('in Chromium', { timeout: 120_000 }, () => {
   test('out of usage', async () => {
     await page.evaluate(() => { void send('limit') })
     assert.equal(await until(act, now => now === 'spent'), 'spent')
+  })
+  for (const how of ['stream', 'socket', 'events']) test(`he acts out a thread that comes by ${how}, and its letters`, async () => {
+    await page.evaluate(how => { said.length = acts.length = 0; void follow(how) }, how)
+    const acts = await until(() => page.evaluate(() => window.acts), now => now.includes('done'))
+    assert.deepEqual(acts.filter(one => one !== 'think'), THREAD_ACTS)
+    const said = await page.evaluate(() => window.said.join())
+    assert.match(said, /"k":"letter"/)
+    assert.doesNotMatch(said, /PRIVATE/)
+  })
+  test('he goes by the page when nothing else tells: a square on a button, and words that grow', async () => {
+    await page.evaluate(() => { acts.length = 0; write() })
+    const acts = await until(() => page.evaluate(() => window.acts), now => now.includes('done'), 12_000)
+    assert.deepEqual(acts, ['ponder', 'reply', 'done'])
+  })
+  test('the report has kinds and numbers, and nothing else', async () => {
+    const report = await page.evaluate(() => busyCritters())
+    assert.match(report, /socket claude\.ai\/v1\/sessions\/ws\/:id\/subscribe/)
+    assert.doesNotMatch(report, /PRIVATE|abc/)
   })
   test('only he can be clicked, not the page around him', async () => {
     const reach = () => page.evaluate(() => document.querySelector('busy-critters').style.pointerEvents)

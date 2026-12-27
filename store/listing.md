@@ -10,7 +10,7 @@ A small animal on the claude.ai message box that acts out what Claude is doing. 
 
 ## Description
 
-Busy Critters puts a small pixel animal on the message box at claude.ai. It acts out what Claude is doing: it thinks under a bubble, types your reply, works in a terminal, reads, loads web pages, and hops when it is done. When Claude uses subagents, small helpers join in. While it waits for you it has a coffee, reads a book, or falls asleep.
+Busy Critters puts a small pixel animal on the message box at claude.ai. It acts out what Claude is doing: it thinks under a bubble, types your reply, works in a terminal, reads, loads web pages, and hops when it is done. When Claude uses subagents, small helpers join in. When its threads write to each other, letters go through the screen. While it waits for you it has a coffee, reads a book, or falls asleep.
 
 Pick one of nine characters: a grey tabby, a black cat, a ginger cat, a Siamese, a calico, a dog, a penguin, a rabbit or an owl. You can change the size, or hide it.
 

@@ -1,5 +1,7 @@
 /** What the tests and the picture scripts use, bundled as one module for Node.js. */
-export { Brain, actFor } from './brain'
+export { actFor, isLetter } from './acts'
+export { Brain } from './brain'
+export { Thread } from './thread'
 export { ANIMATIONS } from './animations'
 export { become, CHARACTERS, current, DEFAULT } from './characters'
 export { inkOf } from './skin'

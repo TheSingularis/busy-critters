@@ -1,5 +1,6 @@
 /** A plain page with a message box, served as https://claude.ai to a browser that is told to find it here. */
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:https'
 import { tmpdir } from 'node:os'
@@ -20,7 +21,33 @@ const PAGE = `<!doctype html><title>Test page</title><body style="margin:0;backg
 <div data-testid="chat-input" contenteditable="true" style="min-height:40px">Test</div><button id="go">Go</button></div>
 <script>
 window.said = []
+/** All that he does, one after the other. */
+window.acts = []
+new MutationObserver(all => all.forEach(({ target }) => { const { act } = target.dataset; if (acts.at(-1) !== act) acts.push(act) })).observe(document, { subtree: true, attributeFilter: ['data-act'] })
 addEventListener('message', ({ data }) => said.push(JSON.stringify(data)))
+/** A thread, as a project or Claude Code shows it: one connection for all of its answers. */
+async function follow(how) {
+  if (how === 'socket') return void (window.socket = new WebSocket('wss://' + location.host + '/v1/sessions/ws/session_abc1/subscribe'))
+  if (how === 'events') return void (window.events = new EventSource('/v1/code/sessions/cse_abc2/events/stream'))
+  const reader = (await fetch('/v1/code/sessions/cse_abc3/events/stream')).body.getReader()
+  while (!(await reader.read()).done);
+}
+/** A chat whose words come in some way that nobody knows, under a stop button with a name in another language. */
+function write() {
+  const [main, button] = [document.createElement('main'), document.createElement('button')]
+  button.setAttribute('aria-label', 'Zastavit')
+  button.innerHTML = '<svg width="20" height="20" viewBox="0 0 20 20"><path d="M6 4H14A2 2 0 0 1 16 6V14A2 2 0 0 1 14 16H6A2 2 0 0 1 4 14V6A2 2 0 0 1 6 4Z"/></svg>'
+  document.querySelector('#box').append(button)
+  document.body.append(main)
+  let n = 0
+  const timer = setInterval(() => {
+    n += 1
+    if (n > 25) main.append('Some more words. ')
+    if (n < 60) return
+    clearInterval(timer)
+    button.remove()
+  }, 100)
+}
 async function send(how) {
   const button = document.querySelector('#go')
   button.dataset.testid = 'chat-input-stop'
@@ -49,15 +76,33 @@ const STEPS = [event({ type: 'message_start', message: {} }) + block({ type: 'th
 export const WHOLE = STEPS.join('')
 export const ACTS = ['ponder', 'web', 'code', 'reply', 'done']
 
+/** A thread's answer, in the envelope that its events come in, with a letter out and one in. */
+const message = (type, more) => ({ event_type: type, payload: { type, parent_tool_use_id: null, ...more } })
+const asked = message('system', { subtype: 'status', status: 'requesting' })
+const does = (id, name) => message('assistant', { message: { content: [{ type: 'tool_use', id, name, input: { text: 'PRIVATE' } }] } })
+const did = id => message('user', { message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'PRIVATE' }] } })
+const THREAD = [[asked], [does('a', 'Bash')], [did('a'), does('b', 'mcp__hearthbot__message_thread')], [did('b'), message('user', { message: { content: '<relay from="coordinator">PRIVATE</relay>' } })], [does('c', 'Read')], [did('c'), message('assistant', { message: { content: [{ type: 'text', text: 'PRIVATE' }] } })], [message('result', { subtype: 'success', is_error: false })]]
+export const THREAD_ACTS = ['ponder', 'command', 'reply', 'read', 'reply', 'done']
+const each = async (all, write) => {
+  for (const step of all) {
+    step.forEach(write)
+    await wait(500)
+  }
+}
+
 export const serve = async () => {
   const dir = mkdtempSync(join(tmpdir(), 'busy-critters-'))
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(dir, 'key'), '-out', join(dir, 'cert'), '-days', '2', '-subj', '/CN=claude.ai', '-addext', 'subjectAltName=DNS:claude.ai'], { stdio: 'ignore' })
   const state = { closed: 0 }
   const server = createServer({ key: readFileSync(join(dir, 'key')), cert: readFileSync(join(dir, 'cert')) }, async (request, response) => {
+    if (request.url.startsWith('/v1/')) {
+      response.setHeader('content-type', 'text/event-stream')
+      return each(THREAD, one => response.write(`event: client_event\ndata: ${JSON.stringify(one)}\n\n`))
+    }
     if (!request.url.includes('/completion')) {
       response.setHeader('content-type', 'text/html')
       // As strict as such a site may be: the extension has to work without any exception made for it.
-      response.setHeader('content-security-policy', "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'")
+      response.setHeader('content-security-policy', "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' wss://claude.ai:*")
       return response.end(request.url.includes('bare') ? '<!doctype html><title>No message box</title>' : PAGE)
     }
     if (request.url.includes('limit')) {
@@ -71,6 +116,14 @@ export const serve = async () => {
       await wait(400)
     }
     if (!request.url.includes('hang')) response.end()
+  })
+  server.on('upgrade', ({ headers }, socket) => {
+    socket.on('error', () => undefined)
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${createHash('sha1').update(`${headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')}\r\n\r\n`)
+    void each(THREAD, one => {
+      const text = Buffer.from(JSON.stringify(one))
+      socket.write(Buffer.concat([text.length < 126 ? Buffer.from([0x81, text.length]) : Buffer.from([0x81, 126, text.length >> 8, text.length & 255]), text]))
+    })
   })
   await new Promise(done => server.listen(0, '127.0.0.1', done))
   rmSync(dir, { recursive: true })

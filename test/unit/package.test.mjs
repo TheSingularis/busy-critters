@@ -35,8 +35,8 @@ describe('every build', () => {
     assert.match(licence, /The above copyright notice and this permission notice shall be included/)
   })
   test('makes no requests and runs no text as code', () => {
-    for (const file of ['tap.js', 'content.js', 'popup.js']) assert.doesNotMatch(readFileSync(join(ROOT, 'dist/chromium', file), 'utf8'), /XMLHttpRequest|WebSocket|sendBeacon|importScripts|\beval\(|new Function|innerHTML/, file)
-    for (const file of ['content.js', 'popup.js']) assert.doesNotMatch(readFileSync(join(ROOT, 'dist/chromium', file), 'utf8'), /\bfetch\(/, file)
+    for (const file of ['tap.js', 'content.js', 'popup.js']) assert.doesNotMatch(readFileSync(join(ROOT, 'dist/chromium', file), 'utf8'), /XMLHttpRequest|new (window\.)?(WebSocket|EventSource)\b|sendBeacon|importScripts|\beval\(|new Function|innerHTML/, file)
+    for (const file of ['content.js', 'popup.js']) assert.doesNotMatch(readFileSync(join(ROOT, 'dist/chromium', file), 'utf8'), /\bfetch\(|WebSocket|EventSource/, file)
   })
   test('Mozilla is told that no data is collected', () => {
     assert.deepEqual(manifestOf('firefox').browser_specific_settings.gecko.data_collection_permissions, { required: ['none'] })

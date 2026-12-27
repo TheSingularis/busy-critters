@@ -1,35 +1,83 @@
 /**
- * Runs in the page itself, before claude.ai's own code. Reads a copy of the reply stream and passes on what kind of thing
- * is happening. No text leaves this file, nothing is sent anywhere, and the page always gets its own response untouched.
+ * Runs in the page itself, before claude.ai's own code. Reads a copy of what the page is sent about Claude's answers and
+ * passes on what kind of thing is happening. No text leaves this file, nothing is sent anywhere, and the page always gets
+ * its own responses untouched.
+ *
+ * An ordinary chat streams one answer for each request. A thread of a project or of Claude Code has one stream, or one
+ * WebSocket, for all of its answers: `thread.ts` follows those.
  */
-import type { News } from './brain'
+import { newsOf } from './news'
+import type { News } from './news'
+import { Thread } from './thread'
 
 const FROM = 'busy-critters'
 const PATH = /\/(retry_)?completion$/
+/** Threads whose streams are read at once. The page may have let go of an older one without a word. */
+const MOST_THREADS = 6
 let last = 0
 const readers = new Map<number, ReadableStreamDefaultReader<Uint8Array>>()
 const tell = (news: News): void => window.postMessage({ from: FROM, news }, location.origin)
 
-/** One event of the stream, by its type alone. */
-const newsOf = (id: number, event: any): News | undefined => {
-  if (event?.type !== 'content_block_start') return undefined
-  const { type, id: tool, name, tool_use_id: of, is_error: isBad } = event.content_block ?? {}
-  if (type === 'thinking' || type === 'redacted_thinking') return { k: 'thinking', id }
-  if (type === 'text') return { k: 'text', id }
-  if (typeof type !== 'string') return undefined
-  if (type.endsWith('tool_result')) return { k: 'result', id, tool: String(of), isBad: isBad === true }
-  if (type.endsWith('tool_use')) return { k: 'tool', id, tool: String(tool), name: String(name) }
+const urlOf = (input: unknown): URL | undefined => {
+  try {
+    return new URL(input instanceof Request ? input.url : String(input), location.href)
+  } catch {
+    return undefined
+  }
+}
+const isTheirs = ({ hostname }: URL): boolean => /(^|\.)(claude\.ai|claude\.com|anthropic\.com)$/.test(hostname)
 
-  return undefined
+/** What came through each connection, by kind and number alone, for `busyCritters()`. */
+const seen = new Map<string, Record<string, number>>()
+/** An address without anything that says whose it is. */
+const plain = (path: string): string => path.replace(/[^/]*\d[^/]*|[^/]{25,}/g, part => (/^v\d$/.test(part) ? part : ':id'))
+const note = (how: string, url: URL, kind: string): void => {
+  const key = `${how} ${url.hostname}${plain(url.pathname)}`
+  const kinds = seen.get(key) ?? {}
+  if (seen.size < 40) seen.set(key, kinds)
+  if (kind in kinds || Object.keys(kinds).length < 40) kinds[kind] = (kinds[kind] ?? 0) + 1
+}
+/** Names of kinds only, and none that looks like anything else. */
+const kindOf = (event: any): string => {
+  const inner = event?.payload ?? event?.data ?? event?.event
+  const names = [event?.type ?? event?.event_type, event?.subtype, inner?.type, inner?.subtype].filter(name => typeof name === 'string')
+
+  return (names.length > 0 ? names.join(' ') : `{${Object.keys(event ?? {}).filter(key => /^[a-z_]+$/i.test(key)).slice(0, 6).join()}}`).replace(/[^\w {},.:-]/g, '').slice(0, 80)
 }
 
-const follow = async (id: number, copy: Response, isKnown: boolean): Promise<void> => {
+/** Each thread by its id, or else its address, so that it stays the same one when the page connects again. */
+const nameOf = ({ pathname }: URL): string => /\/(?:session|cse|ses)_(\w+)/.exec(pathname)?.[1] ?? pathname
+const threads = new Map<string, Thread>()
+const threadAt = (url: URL): Thread => {
+  const known = threads.get(nameOf(url))
+  if (known !== undefined) return known
+  const thread = new Thread(++last, tell)
+  threads.set(nameOf(url), thread)
+
+  return thread
+}
+type Reading = { reader: ReadableStreamDefaultReader<Uint8Array>; thread: Thread }
+const threadReaders = new Map<string, Reading>()
+const readThread = (path: string, reading: Reading): void => {
+  void threadReaders.get(path)?.reader.cancel().catch(() => undefined)
+  threadReaders.delete(path)
+  threadReaders.set(path, reading)
+  const [oldest] = threadReaders
+  if (threadReaders.size > MOST_THREADS && oldest !== undefined) {
+    threadReaders.delete(oldest[0])
+    void oldest[1].reader.cancel().catch(() => undefined)
+    oldest[1].thread.close()
+  }
+}
+
+const follow = async (id: number, url: URL, copy: Response, isKnown: boolean): Promise<void> => {
   const reader = copy.body?.getReader()
   if (reader === undefined) return
   readers.set(id, reader)
   const decoder = new TextDecoder()
   let rest = ''
   let isStarted = isKnown
+  let thread: Thread | undefined
   let how: Extract<News, { k: 'end' }>['how'] = 'cut'
   try {
     for (;;) {
@@ -40,13 +88,22 @@ const follow = async (id: number, copy: Response, isKnown: boolean): Promise<voi
       for (const line of lines) {
         if (!line.startsWith('data:')) continue
         // Words of the answer make up nearly all of it, and don't matter here.
-        if (line.includes('"content_block_delta"')) continue
+        if (thread === undefined && line.includes('"content_block_delta"')) continue
         let event: any
         try {
           event = JSON.parse(line.slice(5))
         } catch {
           continue
         }
+        note('stream', url, kindOf(event))
+        if (!isStarted && threadAt(url).hear(event)) {
+          if (thread !== undefined) continue
+          thread = threadAt(url)
+          thread.open()
+          readers.delete(id)
+          readThread(url.pathname, { reader, thread })
+        }
+        if (thread !== undefined) continue
         // Some other stream of the page's, until it turns out to be an answer.
         if (!isStarted && event?.type === 'message_start') {
           isStarted = true
@@ -63,15 +120,11 @@ const follow = async (id: number, copy: Response, isKnown: boolean): Promise<voi
     how = 'cut'
   }
   readers.delete(id)
-  if (isStarted) tell({ k: 'end', id, how })
-}
-
-const urlOf = (input: unknown): URL | undefined => {
-  try {
-    return new URL(input instanceof Request ? input.url : String(input), location.href)
-  } catch {
-    return undefined
+  if (thread !== undefined && threadReaders.get(url.pathname)?.reader === reader) {
+    threadReaders.delete(url.pathname)
+    thread.close()
   }
+  if (isStarted) tell({ k: 'end', id, how })
 }
 
 window.fetch = new Proxy(window.fetch, {
@@ -81,15 +134,15 @@ window.fetch = new Proxy(window.fetch, {
       const [input, init] = args
       const url = urlOf(input)
       const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
-      if (url?.origin !== location.origin || !url.pathname.startsWith('/api/')) return asked
-      const isKnown = method === 'POST' && PATH.test(url.pathname)
+      if (url === undefined || !isTheirs(url)) return asked
+      const isKnown = url.origin === location.origin && method === 'POST' && PATH.test(url.pathname)
       const id = ++last
       if (isKnown) tell({ k: 'start', id })
 
       return asked.then(
         response => {
           try {
-            if (response.headers.get('content-type')?.includes('event-stream') === true) void follow(id, response.clone(), isKnown)
+            if (response.headers.get('content-type')?.includes('event-stream') === true) void follow(id, url, response.clone(), isKnown)
             else if (isKnown) tell({ k: 'end', id, how: response.status === 429 ? 'limit' : response.ok ? 'done' : 'error' })
           } catch {
             if (isKnown) tell({ k: 'end', id, how: 'cut' })
@@ -107,8 +160,62 @@ window.fetch = new Proxy(window.fetch, {
   },
 })
 
+/** What comes in on a connection that stays open, one message at a time. */
+const listen = (how: string, source: EventTarget, address: unknown): void => {
+  const url = urlOf(address)
+  if (url === undefined || !isTheirs(url)) return
+  let thread: Thread | undefined
+  const hear = (event: Event): void => {
+    const { data } = event as MessageEvent<unknown>
+    if (typeof data !== 'string') return note(how, url, `(${Object.prototype.toString.call(data).slice(8, -1)})`)
+    for (const line of data.split('\n')) {
+      if (!line.startsWith('{')) continue
+      let message: any
+      try {
+        message = JSON.parse(line)
+      } catch {
+        continue
+      }
+      note(how, url, kindOf(message))
+      const one = threadAt(url)
+      if (!one.hear(message) || thread !== undefined) continue
+      thread = one
+      thread.open()
+    }
+  }
+  // Events that the server gives a name only go to those who ask for it.
+  for (const name of ['message', 'client_event', 'event', 'ephemeral_event']) source.addEventListener(name, hear)
+  source.addEventListener('open', () => thread?.open())
+  for (const name of ['close', 'error']) source.addEventListener(name, () => thread?.close())
+}
+const watch = <T extends typeof WebSocket | typeof EventSource>(how: string, Kind: T): T =>
+  new Proxy(Kind, {
+    construct(kind, args, as) {
+      const made: EventTarget = Reflect.construct(kind, args, as)
+      try {
+        listen(how, made, args[0])
+      } catch {
+        // The page has what it asked for.
+      }
+      return made
+    },
+  })
+if (typeof window.WebSocket === 'function') window.WebSocket = watch('socket', window.WebSocket)
+if (typeof window.EventSource === 'function') window.EventSource = watch('events', window.EventSource)
+
 // While a copy is still being read, the request can't close. So it is let go of once the page has stopped.
 window.addEventListener('message', ({ source, data }) => {
   if (source !== window || data?.from !== `${FROM}-back` || !Array.isArray(data.letGo)) return
   for (const id of data.letGo) void readers.get(id)?.cancel().catch(() => undefined)
+})
+
+/** For whoever wants to say what he misses: `copy(busyCritters())` in the browser's console. It has kinds and numbers, and no words of any chat. */
+Object.defineProperty(window, 'busyCritters', {
+  value: () => {
+    const host = document.querySelector<HTMLElement>('busy-critters')
+    const input = [...document.querySelectorAll('[contenteditable="true"], textarea')].at(-1)
+    const buttons = [...(input?.closest('form, fieldset') ?? input?.parentElement?.parentElement?.parentElement?.parentElement)?.querySelectorAll('button') ?? []]
+
+    return JSON.stringify({ page: plain(location.pathname), act: host?.dataset.act, stop: host?.dataset.stop, buttons: buttons.map(one => [one.getAttribute('aria-label'), one.dataset.testid]), seen: Object.fromEntries(seen) }, null, 1)
+  },
 })
