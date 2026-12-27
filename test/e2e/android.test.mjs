@@ -29,7 +29,10 @@ before(async () => {
     prefs: {
       // He then only moves when he has a reason to, so a picture of him tells whether a tap reached him.
       'ui.prefersReducedMotion': 1,
-      ...(!android && { 'layout.css.devPixelsPerPx': String(DENSITY), 'dom.disable_open_during_load': false, 'dom.w3c_touch_events.enabled': 1, 'ui.primaryPointerCapabilities': 1, 'ui.allPointerCapabilities': 1 }),
+      // An emulator says that it has a mouse. A phone has a finger, and nothing better.
+      'ui.primaryPointerCapabilities': 1,
+      'ui.allPointerCapabilities': 1,
+      ...(!android && { 'layout.css.devPixelsPerPx': String(DENSITY), 'dom.disable_open_during_load': false, 'dom.w3c_touch_events.enabled': 1 }),
     },
   })
   ;({ driver } = browser)
@@ -131,9 +134,14 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
   if (android) for (const [query, how] of [['', 'lies over the page'], ['?resizes', 'makes the page smaller']]) test(`with the keyboard up he is on the message box, when it ${how}`, async () => {
     const isUp = () => /mInputShown=true/.test(adb('shell', 'dumpsys', 'input_method'))
     await go(query)
-    const { left, top } = (await place()).box
-    await tap(left + 40, top + 30)
-    assert.equal(await until(isUp, Boolean, 15_000), true, 'the keyboard is there')
+    // Also where a computer's keyboard seems to be connected, as with an emulator.
+    adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1')
+    // A finger on the glass, and not only in the page: the keyboard comes up for nothing less.
+    const spot = await run(`
+      const { left, top } = document.querySelector('[data-testid="chat-input"]').getBoundingClientRect()
+      return [mozInnerScreenX + left + 40, mozInnerScreenY + top + 15].map(one => String(Math.round(one * devicePixelRatio)))`)
+    adb('shell', 'input', 'tap', ...spot)
+    assert.equal(await until(isUp, Boolean, 15_000), true, `the keyboard is there after a tap at ${spot}, on ${await run('return document.activeElement.outerHTML.slice(0, 80)')}`)
     await wait(1500)
     const seen = await until(place, isOn)
     assert.ok(isOn(seen), JSON.stringify(seen))
