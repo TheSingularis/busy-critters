@@ -165,7 +165,7 @@ If a patch does not apply:
 
 ### If claude.ai changes
 
-- **The critter does not appear:** correct `PAGE.input` in `src/content.ts`.
+- **The critter does not appear:** correct `PAGE.input` in `src/page.ts`.
 - **It appears but does not react:** correct `PATH` in `src/tap.ts`, `src/project.ts` for projects, or `src/thread.ts` for Claude Code. Until then it follows the stop button and the text that grows on the page.
 - **It does the wrong thing for a tool:** correct `src/acts.ts`.
 
