@@ -1,0 +1,22 @@
+/**
+ * How the two halves notice that the extension is gone, or that a newer one has come.
+ *
+ * On removal, Firefox stops `content.ts` at once, without a word, and leaves what it drew on the page. `tap.ts` is part of the
+ * page and goes on. So it asks every so often whether anyone is there, and clears up when nobody is. Chromium lets both go on.
+ */
+const ASK = 'busy-critters-ask'
+const OVER = 'busy-critters-over'
+export const HOST = 'busy-critters'
+
+/** Answers `isAnswered`, for as long as `signal` lets it. */
+export const answer = (signal: AbortSignal): void => window.addEventListener(ASK, event => event.preventDefault(), { signal })
+/** Whether `content.ts` is there. An event is heard before this goes on, so slow timers in a tab at the back don't matter. */
+export const isAnswered = (): boolean => !window.dispatchEvent(new Event(ASK, { cancelable: true }))
+
+/** Sends an older `tap.ts` away, and has this one go when a newer one comes. */
+export const takeOver = (leave: () => void, signal: AbortSignal): void => {
+  window.dispatchEvent(new Event(OVER))
+  window.addEventListener(OVER, leave, { signal })
+}
+/** Takes away what extensions that are gone have left. One that is still there puts its own back. */
+export const clear = (): void => document.querySelectorAll(HOST).forEach(one => one.remove())
