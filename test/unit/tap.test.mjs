@@ -11,7 +11,7 @@ class Socket extends EventTarget {
   heard = []
   addEventListener(name) { this.heard.push(name) }
 }
-const page = (answer, before) => {
+const page = (answer, before, isThere = true) => {
   const told = []
   const [window, messages] = [new EventTarget(), new EventTarget()]
   const left = [{ style: { display: 'none' }, dataset: {}, remove: () => left.pop() }]
@@ -22,12 +22,16 @@ const page = (answer, before) => {
     postMessage: data => told.push(structuredClone(data)),
     addEventListener: (name, listen, options) => (name === 'message' ? messages.addEventListener(name, ({ detail }) => listen({ source: window, data: detail }), options) : EventTarget.prototype.addEventListener.call(window, name, listen, options)),
   })
+  // `content.ts`, for as long as it is there.
+  const extension = new AbortController()
+  const comes = () => window.addEventListener('busy-critters-ask', event => event.preventDefault(), { signal: extension.signal })
+  if (isThere) comes()
   before?.(window)
   vm.runInNewContext(code, {
     window, location: { origin: 'https://claude.ai', href: 'https://claude.ai/new', pathname: '/new' }, document: { querySelectorAll: name => (name === 'busy-critters' ? [...left] : []) },
     Request, URL, TextDecoder, Proxy, Reflect, performance, setTimeout, clearTimeout, Event, AbortController, setInterval: tick => (ticks.add(tick), tick), clearInterval: tick => ticks.delete(tick),
   })
-  return { window, told, left, ticks, tick: () => ticks.forEach(one => one()), news: () => told.map(({ news }) => news), say: data => messages.dispatchEvent(new CustomEvent('message', { detail: data })), post: (path = COMPLETION, init) => window.fetch(path, { method: 'POST', ...init }) }
+  return { window, comes, extension, told, left, ticks, tick: () => ticks.forEach(one => one()), news: () => told.map(({ news }) => news), say: data => messages.dispatchEvent(new CustomEvent('message', { detail: data })), post: (path = COMPLETION, init) => window.fetch(path, { method: 'POST', ...init }) }
 }
 const event = data => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`
 const block = content_block => event({ type: 'content_block_start', index: 0, content_block })
@@ -100,6 +104,20 @@ describe('the page script', () => {
     const { news, post } = page(async () => { throw error })
     await assert.rejects(post(), one => one === error)
     assert.equal(news().at(-1).how, how)
+  })
+  test('keeps what happens before the extension is ready, and then tells all of it once', async () => {
+    const { news, comes, tick, post } = page(async () => stream(WHOLE), undefined, false)
+    await post()
+    await later()
+    tick()
+    assert.deepEqual(news(), [])
+    comes()
+    tick()
+    assert.deepEqual(news().map(({ k }) => k), KINDS)
+    tick()
+    await post()
+    await later()
+    assert.deepEqual(news().map(({ k }) => k), [...KINDS, ...KINDS])
   })
   test('leaves all other requests alone', async () => {
     const { told, window } = page(async () => new Response('{}', { headers: { 'content-type': 'application/json' } }))
@@ -179,18 +197,16 @@ describe('the page script', () => {
     assert.equal(news().at(-1).k, 'end')
   })
   describe('once the extension is removed', () => {
-    const removed = (window, tick) => {
-      const life = new AbortController()
-      window.addEventListener('busy-critters-ask', event => event.preventDefault(), { signal: life.signal })
+    const removed = (extension, tick) => {
       tick()
-      life.abort()
+      extension.abort()
       tick()
     }
     test('leaves the page as it was, and takes the drawing away', async () => {
       const fetch = async () => stream(WHOLE)
-      const { window, told, left, ticks, tick, post } = page(fetch)
+      const { window, extension, told, left, ticks, tick, post } = page(fetch)
       assert.notEqual(window.fetch, fetch)
-      removed(window, tick)
+      removed(extension, tick)
       assert.equal(window.fetch, fetch)
       assert.deepEqual([left.length, ticks.size], [0, 0])
       await post()
@@ -198,10 +214,10 @@ describe('the page script', () => {
       assert.deepEqual(told, [])
     })
     test('gives back the other ways to connect too, and is silent in those the page has kept', () => {
-      const { window, tick } = page(async () => stream(WHOLE))
+      const { window, extension, tick } = page(async () => stream(WHOLE))
       assert.equal(typeof window.busyCritters, 'function')
       const kept = window.WebSocket
-      removed(window, tick)
+      removed(extension, tick)
       assert.equal(window.WebSocket, Socket)
       assert.equal(window.busyCritters, undefined)
       const socket = new kept('wss://claude.ai/v1/sessions/ws/session_1/subscribe')
@@ -210,37 +226,37 @@ describe('the page script', () => {
     })
     test('lets go of a project page too', async () => {
       let isCancelled = false
-      const { window, ticks, tick } = page(async () => stream([`data: ${JSON.stringify({ session_id: 'x', thread_root_id: null, working: true })}\n\n`], () => { isCancelled = true }))
+      const { window, extension, ticks, tick } = page(async () => stream([`data: ${JSON.stringify({ session_id: 'x', thread_root_id: null, working: true })}\n\n`], () => { isCancelled = true }))
       void (await window.fetch('/v1/code/channels/chan_1/messages/stream')).body.cancel()
       await later()
       assert.equal(ticks.size, 2)
-      removed(window, tick)
+      removed(extension, tick)
       await later()
       assert.deepEqual([isCancelled, ticks.size], [true, 0])
     })
     test('is silent inside what the page has wrapped around it, and gives back the response', async () => {
       const original = stream(WHOLE)
-      const { window, told, tick, post } = page(async () => original)
+      const { window, extension, told, tick, post } = page(async () => original)
       const inner = window.fetch
       window.fetch = (...args) => inner(...args)
       const wrapped = window.fetch
-      removed(window, tick)
+      removed(extension, tick)
       assert.equal(window.fetch, wrapped)
       assert.equal(await post(), original)
       await later()
       assert.deepEqual(told, [])
     })
     test('lets go of an answer that is being read, and the page still gets it', async () => {
-      const { window, told, tick, post } = page(async () => stream(WHOLE))
+      const { window, extension, told, tick, post } = page(async () => stream(WHOLE))
       const response = await post()
-      removed(window, tick)
+      removed(extension, tick)
       const before = told.length
       assert.equal(await response.text(), WHOLE.join(''))
       await later()
       assert.equal(told.length, before)
     })
     test('but waits as long as it takes for the extension to come', () => {
-      const { left, ticks, tick } = page(async () => stream(WHOLE))
+      const { left, ticks, tick } = page(async () => stream(WHOLE), undefined, false)
       for (let i = 0; i < 50; i++) tick()
       assert.deepEqual([left.length, ticks.size], [1, 1])
     })

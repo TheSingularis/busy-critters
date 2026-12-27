@@ -26,10 +26,10 @@ window.acts = []
 new MutationObserver(all => all.forEach(({ target }) => { const { act } = target.dataset; if (acts.at(-1) !== act) acts.push(act) })).observe(document, { subtree: true, attributeFilter: ['data-act'] })
 addEventListener('message', ({ data }) => said.push(JSON.stringify(data)))
 /** A thread, as a project or Claude Code shows it: one connection for all of its answers. */
-async function follow(how) {
+async function follow(how, channel = 'chan_abc4') {
   if (how === 'socket') return void (window.socket = new WebSocket('wss://' + location.host + '/v1/sessions/ws/session_abc1/subscribe'))
   if (how === 'events') return void (window.events = new EventSource('/v1/code/sessions/cse_abc2/events/stream'))
-  const reader = (await fetch(how === 'project' ? '/v1/code/channels/chan_abc4/messages/stream' : '/v1/code/sessions/cse_abc3/events/stream')).body.getReader()
+  const reader = (await fetch(how === 'project' ? '/v1/code/channels/' + channel + '/messages/stream' : '/v1/code/sessions/cse_abc3/events/stream')).body.getReader()
   while (!(await reader.read()).done);
 }
 /** Opens a thread beside the chat, with a message box of its own. */
@@ -59,6 +59,8 @@ function write() {
     button.remove()
   }, 100)
 }
+// As the real page does, long before the extension's own script starts.
+if (location.search === '?early') void follow('project', 'chan_thinks5')
 async function send(how) {
   const button = document.querySelector('#go')
   button.dataset.testid = 'chat-input-stop'
@@ -115,6 +117,8 @@ const PROJECT = [
   [of(null, { tools: recent(['Bash', SENDS, 'Read'], 0) }), of(null, { text: 'PRIVATE', tool_use_id: 'd' })],
   [of('cmsg_abc', { working: false }), of(null, { working: false, reason: 'done' })],
 ]
+/** The chat has finished, and one of its threads only thinks. */
+const THINKS = [[of(null, { working: true }), of('cmsg_abc', { working: true, reason: 'running' }), of(null, { working: false })]]
 export const THREAD_ACTS = ['ponder', 'command', 'reply', 'read', 'reply', 'done']
 const each = async (all, write) => {
   for (const step of all) {
@@ -130,12 +134,18 @@ export const serve = async () => {
   const server = createServer({ key: readFileSync(join(dir, 'key')), cert: readFileSync(join(dir, 'cert')) }, async (request, response) => {
     if (request.url.startsWith('/v1/')) {
       response.setHeader('content-type', 'text/event-stream')
-      return each(request.url.includes('/channels/') ? PROJECT : THREAD, one => response.write(`event: client_event\ndata: ${JSON.stringify(one)}\n\n`))
+      return each(request.url.includes('chan_thinks') ? THINKS : request.url.includes('/channels/') ? PROJECT : THREAD, one => response.write(`event: client_event\ndata: ${JSON.stringify(one)}\n\n`))
     }
     if (!request.url.includes('/completion')) {
       response.setHeader('content-type', 'text/html')
       // As strict as such a site may be: the extension has to work without any exception made for it.
       response.setHeader('content-security-policy', "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' wss://claude.ai:*")
+      if (request.url.includes('early')) {
+        // The rest of the page takes its time, and the extension's own script waits for it.
+        response.write(PAGE)
+        await wait(1000)
+        return response.end()
+      }
       return response.end(request.url.includes('bare') ? '<!doctype html><title>No message box</title>' : request.url.includes('phone') ? phone(request.url.includes('resizes')) : PAGE)
     }
     if (request.url.includes('limit')) {

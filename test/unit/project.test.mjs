@@ -131,6 +131,49 @@ describe('a project', () => {
     t.mock.timers.tick(5000)
     assert.deepEqual([brain.now().act, brain.now().helpers], ['team', [0]])
   })
+  test('a thread that only thinks keeps its helper, though the page connects again and says nothing of it', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const { project, page, brain, hear } = play()
+    const wait = ms => {
+      for (let i = 0; i < ms; i += 1000) {
+        page.now += 1000
+        t.mock.timers.tick(1000)
+      }
+    }
+    hear(starts(null), starts('cmsg_1'), stops(null))
+    for (let i = 0; i < 3; i++) {
+      project.close()
+      wait(2000)
+      project.open()
+      wait(60_000)
+      assert.deepEqual([brain.now().act, brain.now().helpers], ['team', [0]])
+    }
+    hear(starts('cmsg_1'), stops('cmsg_1'))
+    assert.deepEqual([brain.now().act, brain.now().helpers], ['idle', []])
+  })
+  test('but not for ever, nor once its first message says that nobody works there', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const { project, page, brain, hear } = play()
+    hear(starts('cmsg_1'), starts('cmsg_2'))
+    project.close()
+    hear(row({}, { id: 'cmsg_2', body: 'Hello', thread_root_id: 'cmsg_2', thread_any_session_working: false }))
+    assert.deepEqual(brain.now().helpers, [0])
+    for (let i = 0; i < 50; i++) {
+      page.now += 15_000
+      t.mock.timers.tick(15_000)
+      // The page connects again now and then, which is no word of anyone.
+      if (i % 10 === 0) project.open()
+    }
+    assert.deepEqual([brain.now().act, brain.now().helpers], ['idle', []])
+  })
+  test('a thread with two sessions works until both have stopped', () => {
+    const { brain, hear } = play()
+    const other = working => ({ ...of('cmsg_1', { working }), session_id: 'cse_y' })
+    hear(starts('cmsg_1'), other(true), stops('cmsg_1'))
+    assert.deepEqual(brain.now().helpers, [0])
+    hear(other(false))
+    assert.deepEqual(brain.now().helpers, [])
+  })
   test('anything else is not one', () => {
     const { project } = play()
     assert.deepEqual([null, 1, {}, { etag: 'x' }, { type: 'message_start' }].map(one => project.hear(one)), Array(5).fill(false))

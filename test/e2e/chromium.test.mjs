@@ -183,6 +183,15 @@ describe('in Chromium', { timeout: 120_000 }, () => {
     assert.deepEqual(acts[1].filter(one => one !== 'think' && one !== 'idle' && one !== 'ponder' && one !== 'done'), ['web'])
     await other.close()
   })
+  test('a page that is opened while a thread only thinks has its helper, which stays', async () => {
+    const other = await browser.newPage()
+    await other.goto(`${server.url}?early`)
+    const act = () => other.evaluate(() => document.querySelector('busy-critters')?.dataset.act)
+    assert.equal(await until(act, now => now === 'team'), 'team')
+    await wait(3000)
+    assert.equal(await act(), 'team')
+    await other.close()
+  })
   test('a page without a message box stays as it is', async () => {
     const other = await browser.newPage()
     await other.goto(server.url.replace('new', 'bare'))

@@ -24,12 +24,30 @@ const life = new AbortController()
 const { signal } = life
 /** The last things that were told, and when, for `busyCritters()`. */
 const told: string[] = []
+/** What was told before `content.ts` was there to hear it. The page connects long before that. */
+let early: News[] = []
+let isHeard = false
+const MOST_EARLY = 2000
+/** Whether `content.ts` is there. The first time that it is, it gets all that it has missed. */
+const isThere = (): boolean => {
+  const is = isAnswered()
+  if (is && !isHeard) {
+    isHeard = true
+    for (const news of early) window.postMessage({ from: NEWS, news }, location.origin)
+    early = []
+  }
+  return is
+}
+const log = (what: string): void => {
+  told.push(`${Math.round(performance.now() / 1000)}s ${what}`.trim())
+  if (told.length > 60) told.shift()
+}
 const tell = (news: News): void => {
   if (signal.aborted) return
   const more = 'name' in news ? news.name : 'how' in news ? news.how : 'what' in news ? news.what : 'to' in news ? 'to' : ''
-  told.push(`${Math.round(performance.now() / 1000)}s ${news.isBeside ? 'beside ' : ''}${news.k} ${more}`.trim())
-  if (told.length > 60) told.shift()
-  window.postMessage({ from: NEWS, news }, location.origin)
+  log(`${news.isBeside ? 'beside ' : ''}${news.k} ${more}`)
+  if (isHeard || isThere()) window.postMessage({ from: NEWS, news }, location.origin)
+  else if (early.length < MOST_EARLY) early.push(news)
 }
 
 const urlOf = (input: unknown): URL | undefined => {
@@ -77,7 +95,7 @@ const kindOf = (event: any): string => {
 const noteOf = (event: any): string => {
   const root = event?.thread_root_id
   const whose = root === undefined ? '' : root === null || root === '' ? ' chat' : root === threadHere() ? ' open' : ' other'
-  const more = 'tools' in Object(event) ? ` ${shapeOf(Array.isArray(event.tools) ? event.tools.slice(-1) : event.tools, 'tools')}` : 'working' in Object(event) ? ` ${shapeOf(event.working)} ${shapeOf(event.reason, 'reason')}` : typeof event?.body === 'string' && event.body.startsWith('{') ? ` ${/"kind":"(\w+)"/.exec(event.body)?.[1]} ${/"direction":"(\w+)"/.exec(event.body)?.[1] ?? ''}` : ''
+  const more = 'tools' in Object(event) ? ` ${shapeOf(Array.isArray(event.tools) ? event.tools.slice(-1) : event.tools, 'tools')}` : 'working' in Object(event) ? ` ${shapeOf(event.working)} ${shapeOf(event.reason, 'reason')}${'clear' in event ? ' clear' : ''}${'rested' in event ? ' rested' : ''}` : typeof event?.body === 'string' && event.body.startsWith('{') ? ` ${/"kind":"(\w+)"/.exec(event.body)?.[1]} ${/"direction":"(\w+)"/.exec(event.body)?.[1] ?? ''}` : ''
 
   return `${whose}${more}`.slice(0, 500)
 }
@@ -115,12 +133,17 @@ const isRead = (path: string): boolean => readings.some(one => one.path === path
 const letGoOf = (one: Reading): void => {
   readings = readings.filter(other => other !== one)
   void one.reader.cancel().catch(() => undefined)
-  if (!isRead(one.path)) one.thread.close()
+  if (isRead(one.path)) return
+  log('(connection gone)')
+  one.thread.close()
 }
 /** A project's page may have more than one connection to the same address at once, and each may be told other things. */
 const MOST_ALIKE = 3
 const readThread = (path: string, reader: Reading['reader'], thread: Reading['thread']): void => {
-  if (!isRead(path)) thread.open()
+  if (!isRead(path)) {
+    log('(connected)')
+    thread.open()
+  }
   readings.push({ path, reader, thread })
   const alike = readings.filter(one => one.path === path)
   if (alike.length > (thread instanceof Project ? MOST_ALIKE : 1)) letGoOf(alike[0]!)
@@ -328,11 +351,9 @@ const leave = (): void => {
   if (Object.getOwnPropertyDescriptor(window, 'busyCritters')?.value === report) Reflect.deleteProperty(window, 'busyCritters')
   for (const reader of [...readers.values(), ...readings.map(one => one.reader)]) void reader.cancel().catch(() => undefined)
 }
-let wasThere = false
 const watching = setInterval(() => {
-  if (isAnswered()) wasThere = true
   // Until the page is ready, nobody has come yet.
-  else if (wasThere) {
+  if (!isThere() && isHeard) {
     leave()
     clear()
   }
