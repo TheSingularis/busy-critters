@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Builder } from 'selenium-webdriver'
 import firefox from 'selenium-webdriver/firefox.js'
+import { Command } from 'selenium-webdriver/lib/command.js'
 import { zip } from '../../scripts/files.mjs'
 import { ROOT } from '../../scripts/lib.mjs'
 import { TARGETS } from '../../scripts/targets.mjs'
@@ -52,7 +53,16 @@ export const open = async ({ android, args = [], prefs = {} }) => {
     // An emulator that has only just started may be too busy to answer in time.
     const driver = await (android ? start().catch(start) : start())
     try {
-      const addon = await driver.installAddon(file, true)
+      const install = () => {
+        if (!android) return driver.installAddon(file, true)
+        // From a file that stays. When it is sent along instead, older versions, such as 146, delete it as soon as it is
+        // installed, and then have no scripts to run.
+        const there = '/data/local/tmp/busy-critters.xpi'
+        adb('push', file, there)
+        adb('shell', 'chmod', '644', there)
+        return driver.execute(new Command('install addon').setParameter('path', there).setParameter('temporary', true))
+      }
+      const addon = await install()
       /** What Firefox itself thinks of the extension, for when it does nothing. */
       const state = async () => {
         await driver.setContext(firefox.Context.CHROME)

@@ -38,6 +38,11 @@ describe('every build', () => {
     for (const file of ['tap.js', 'content.js', 'popup.js']) assert.doesNotMatch(readFileSync(join(ROOT, 'dist/chromium', file), 'utf8'), /XMLHttpRequest|new (window\.)?(WebSocket|EventSource)\b|sendBeacon|importScripts|\beval\(|new Function|innerHTML/, file)
     for (const file of ['content.js', 'popup.js']) assert.doesNotMatch(readFileSync(join(ROOT, 'dist/chromium', file), 'utf8'), /\bfetch\(|WebSocket|EventSource/, file)
   })
+  test('the lowest Firefox for Android is one that the emulator tests, and the one that people are told', () => {
+    const lowest = manifestOf('firefox').browser_specific_settings.gecko_android.strict_min_version
+    assert.ok(readFileSync(join(ROOT, '.github/workflows/android.yml'), 'utf8').includes(`firefox: ['${lowest}', latest]`), lowest)
+    assert.ok(readFileSync(join(ROOT, 'README.md'), 'utf8').includes(`(Android: ${parseInt(lowest)})`), lowest)
+  })
   test('Mozilla is told that no data is collected', () => {
     assert.deepEqual(manifestOf('firefox').browser_specific_settings.gecko.data_collection_permissions, { required: ['none'] })
     assert.equal(manifestOf('chromium').browser_specific_settings, undefined)

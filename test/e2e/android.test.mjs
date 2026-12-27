@@ -20,16 +20,6 @@ const go = async (query = '') => {
   await driver.get(`${browser.server.url.replace('new', 'phone')}${query}`)
   // The first page after a start takes an emulator a while.
   if (await until(place, Boolean, android ? 60_000 : 8000)) return
-  // TEMPORARY
-  if (android) {
-    const { appendFileSync } = await import('node:fs')
-    const log = (...all) => appendFileSync('/tmp/diag', `${all.join(' ')}\n`)
-    log(adb('shell', 'logcat -d | grep -iE "gecko|extension|addon|critter" | tail -150'))
-    await driver.installAddon(browser.file, true)
-    await driver.get(browser.server.url.replace('new', 'phone'))
-    log('INSTALLED AGAIN', JSON.stringify(await until(place, Boolean, 15_000)))
-    log('STATE', JSON.stringify(await browser.state()))
-  }
   const page = await run(`return {
     url: location.href, state: document.readyState, size: [innerWidth, innerHeight], isTapped: typeof busyCritters === 'function',
     box: document.querySelector('#box')?.getBoundingClientRect(), him: document.querySelector('busy-critters')?.outerHTML }`)
@@ -154,12 +144,16 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
     await until(place, isOn)
     // Also where a computer's keyboard seems to be connected, as with an emulator.
     adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1')
-    // A finger on the glass, and not only in the page: the keyboard comes up for nothing less.
-    const spot = await run(`
-      const { left, top } = document.querySelector('[data-testid="chat-input"]').getBoundingClientRect()
-      return [mozInnerScreenX + left + 40, mozInnerScreenY + top + 15].map(one => String(Math.round(one * devicePixelRatio)))`)
-    adb('shell', 'input', 'tap', ...spot)
-    assert.equal(await until(isUp, Boolean, 15_000), true, `the keyboard is there after a tap at ${spot}, on ${await run('return document.activeElement.outerHTML.slice(0, 80)')}`)
+    // A finger on the glass, and not only in the page: the keyboard comes up for nothing less. A busy emulator misses some.
+    const press = async () => {
+      if (isUp()) return true
+      const spot = await run(`
+        const { left, top } = document.querySelector('[data-testid="chat-input"]').getBoundingClientRect()
+        return [mozInnerScreenX + left + 40, mozInnerScreenY + top + 15].map(one => String(Math.round(one * devicePixelRatio)))`)
+      adb('shell', 'input', 'tap', ...spot)
+      return until(isUp, Boolean, 4000)
+    }
+    assert.equal(await until(press, Boolean, 20_000), true, `the keyboard is there. In front: ${adb('shell', 'dumpsys', 'window').match(/mCurrentFocus.*/)?.[0]}`)
     await wait(1500)
     const seen = await until(place, isOn)
     assert.ok(isOn(seen), JSON.stringify(seen))

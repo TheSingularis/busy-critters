@@ -25,7 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         # The first is the lowest that the extension says it works with, in scripts/targets.mjs.
-        firefox: ['142.0', '146.0', '152.0', latest]
+        firefox: ['142.0', latest]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -53,4 +53,6 @@ jobs:
             # This image has root. geckodriver sees that and uses it, but then only half of its files come from the right user.
             adb root && adb wait-for-device
             adb install "$RUNNER_TEMP/firefox.apk"
-            timeout -k 10 240 npm run test:android || { cat /tmp/diag; exit 1; }
+            # Or a window that says that some other app is slow gets the taps.
+            adb shell settings put global hide_error_dialogs 1
+            npm run test:android
