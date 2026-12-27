@@ -7,7 +7,7 @@ const NOW = Date.parse('2026-12-27T21:00:00Z')
 const play = here => {
   const told = []
   const page = { here, now: NOW }
-  const project = new Project(1, news => { told.push(news); brain.hear(news) }, () => page.here, () => page.now)
+  const project = new Project(1, 2, news => { told.push(news); brain.hear(news) }, () => page.here, () => page.now)
   const brain = new Brain(() => undefined, () => 0)
   return { project, page, brain, told, kinds: () => told.map(({ k }) => k), hear: (...all) => all.forEach(one => assert.ok(project.hear(one))) }
 }
@@ -33,6 +33,8 @@ describe('a project', () => {
     assert.deepEqual(toolsOf({ a: { name: 'Bash', ended_at: null } }), one)
     assert.deepEqual(toolsOf(['Bash', 'Bash']).map(({ id }) => id), ['Bash 1', 'Bash 2'])
     assert.deepEqual([{ done: true }, { status: 'completed' }, { ended_at: 'x' }].map(more => toolsOf([use('a', 'Bash', more)])[0].isOver), [true, true, true])
+    assert.deepEqual(toolsOf([{ id: 'a', label: 'Ran a command' }, { id: 'b', title: 'Searched the web for PRIVATE' }, 'Read a file', { id: 'c', tool: { name: 'Edit' } }]).map(({ name }) => name), ['Bash', 'WebSearch', 'Read', 'Edit'])
+    assert.deepEqual(toolsOf({ items: [use('a', 'Bash')] }), one)
     assert.deepEqual([toolsOf(3), toolsOf(null), toolsOf([{ x: 1 }])], [[], [], []])
   })
   test('a list that keeps what is over', () => {
@@ -53,36 +55,58 @@ describe('a project', () => {
     hear(stops('cmsg_2'))
     assert.deepEqual([brain.now().act, brain.now().helpers], ['idle', []])
   })
-  test('in a thread only that one counts', () => {
-    const { told, kinds, hear } = play('cmsg_1')
-    hear(starts(null), starts('cmsg_2'), uses('cmsg_2', use('a', 'Bash')))
-    assert.deepEqual(told, [])
-    hear(starts('cmsg_1'), uses('cmsg_1', use('b', 'Read')))
-    assert.deepEqual(kinds(), ['start', 'tool'])
+  test('beside an open thread he follows the chat as well, and the others are helpers', () => {
+    const { told, brain, hear } = play('cmsg_1')
+    hear(starts(null), starts('cmsg_1'), starts('cmsg_2'), uses('cmsg_1', use('b', 'Read')))
+    assert.deepEqual([brain.now().act, brain.now().helpers], ['read', [0]])
+    hear(stops(null))
+    assert.equal(brain.now().act, 'read')
+    hear(stops('cmsg_1'))
+    assert.deepEqual(told.filter(({ k }) => k === 'start').map(({ id, isBeside }) => [id, isBeside]), [[1, undefined], [2, true]])
+    assert.deepEqual([told.at(-1).k, brain.now().act], ['end', 'team'])
   })
   test('from one thread to another', () => {
     const { project, page, brain, hear } = play('cmsg_1')
     hear(starts('cmsg_1'), starts('cmsg_2'), uses('cmsg_2', use('a', 'WebSearch')))
     page.here = 'cmsg_2'
     project.look()
-    assert.deepEqual([brain.now().act, brain.now().helpers], ['web', []])
+    assert.deepEqual([brain.now().act, brain.now().helpers.length], ['web', 1])
     page.here = undefined
     project.look()
     assert.deepEqual([brain.now().act, brain.now().helpers.length], ['team', 2])
   })
-  test('letters, told of once', () => {
+  test('a letter is told of once, by the tool or by the note that it leaves', () => {
     const { page, brain, hear } = play()
-    hear(starts('cmsg_1'), starts(null), uses(null, use('a', 'mcp__hearthbot__message_thread')), uses(null), row({ kind: 'activity', tool: 'send_message', direction: 'sent' }))
-    hear(uses('cmsg_1', use('b', 'mcp__hearthbot__message_coordinator')), uses('cmsg_1'), row({ kind: 'activity', tool: 'send_message', direction: 'received', content: 'PRIVATE' }))
-    assert.deepEqual(brain.now().mail.map(({ way }) => way), ['out', 'in'])
+    const ways = () => brain.now().mail.map(({ way }) => way)
+    const letter = (direction, more) => row({ kind: 'activity', tool: 'send_message', direction, content: 'PRIVATE', ...more }, { thread_root_id: 'cmsg_1', created_at: new Date(page.now).toISOString() })
+    hear(starts(null), uses(null, use('a', 'mcp__hearthbot__message_thread')), uses(null), letter('received'))
+    assert.deepEqual(ways(), ['out'])
     page.now += 20_000
-    hear(row({ kind: 'activity', tool: 'send_message', direction: 'received' }, { created_at: '2026-12-27T21:00:19Z' }))
-    assert.equal(brain.now().mail.length, 3)
+    hear(letter('sent'), uses(null, use('b', 'mcp__hearthbot__message_thread')), uses(null))
+    assert.deepEqual(ways(), ['out', 'in', 'out'])
+    page.now += 20_000
+    hear(letter('received', { peer_thread_id: 'cmsg_2' }))
+    assert.deepEqual(ways(), ['out', 'in', 'out'])
+    hear(starts('cmsg_1'), letter('received'))
+    assert.deepEqual(brain.now().mail.at(-1), { id: 4, way: 'out', to: 0 })
+  })
+  test('the open thread has its letters the right way round', () => {
+    const { brain, hear } = play('cmsg_1')
+    hear(starts('cmsg_1'), row({ kind: 'activity', tool: 'send_message', direction: 'received' }, { thread_root_id: 'cmsg_1' }))
+    assert.deepEqual(brain.now().mail, [{ id: 1, way: 'in' }])
+  })
+  test('what Claude posts shows him writing for a while', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const { brain, hear } = play()
+    hear(starts(null), { ...row({}), body: 'Hello', author_agent_id: 'x', thread_root_id: 'cmsg_9' })
+    assert.equal(brain.now().act, 'reply')
+    t.mock.timers.tick(3000)
+    assert.equal(brain.now().act, 'think')
   })
   test('rows from before, from elsewhere, or that only say something are no letters', () => {
     const { told, hear } = play()
     const letter = { kind: 'activity', tool: 'send_message', direction: 'received' }
-    hear(row(letter, { created_at: '2026-12-27T20:00:00Z' }), row(letter, { thread_id: 'cmsg_1' }), row({ kind: 'thread_started' }), { ...row({}), body: '{oops' }, { ...row({}), body: 'Hello' })
+    hear(row(letter, { created_at: '2026-12-27T20:00:00Z' }), row({ kind: 'thread_started' }), { ...row({}), body: '{oops' }, { ...row({}), body: 'Hello' })
     assert.deepEqual(told, [])
   })
   test('whoever is not heard of again after the connection was gone has stopped', t => {

@@ -5,6 +5,8 @@ import type { News } from './news'
 
 /** The stop button has to be there, or gone, this long before it counts, in milliseconds. */
 const SURE = 1200
+/** How long he goes on by the page alone, while what someone types hides whether Claude still works. */
+const HIDDEN = 120_000
 const KEPT = 24
 const LETTERS_KEPT = 8
 
@@ -33,6 +35,11 @@ export class Brain {
   /** The page's own signs, for when there is no stream to follow, such as after a reload. */
   private isByPage = false
   private sawStop = false
+  /** How much is typed in the message box, when that last changed, and since when it has had the stop button's place. */
+  private draft = 0
+  private typedAt = Number.NEGATIVE_INFINITY
+  private coveredAt: number | undefined
+  private isBySight = false
   private changedAt = 0
   private at = 0
   private wasBusy = false
@@ -186,32 +193,54 @@ export class Brain {
     return true
   }
 
+  /** Whether an answer is going on, as far as he knows. */
+  isAtWork(): boolean {
+    return this.open.size > 0 || this.isByPage
+  }
   /**
    * What the page itself shows, told every so often: whether there is a stop button, and whether an answer is being
-   * written. Answers the streams that are to be let go of, because the page has stopped while they still run.
+   * written, and how much is typed in the message box. Answers the streams that are to be let go of, because the page has stopped while they still run.
    */
-  look(isBusy: boolean, isWriting: boolean, at: number): number[] {
+  look(isBusy: boolean, isWriting: boolean, at: number, draft = 0): number[] {
     this.at = at
     if (isBusy !== this.wasBusy) this.changedAt = at
     this.wasBusy = isBusy
+    if (draft !== this.draft) this.typedAt = at
+    this.draft = draft
     const isSure = at - this.changedAt >= SURE
+    // As someone types, the stop button makes way for another, though Claude goes on.
+    if (isBusy || draft === 0) this.coveredAt = undefined
+    else if (this.coveredAt === undefined && !isSure && this.typedAt >= this.changedAt - SURE) this.coveredAt = at
+    const isCovered = this.coveredAt !== undefined
     if (this.open.size > 0) {
-      // A thread says by itself when it is over, and its button makes way for another as soon as someone types.
-      if ([...this.open.values()].includes(true)) return []
+      // A thread says by itself when it is over.
+      if ([...this.open.values()].includes(true)) {
+        // Not every page is told what its own chat does, but its words can be seen.
+        const isAtIt = this.running.size === 0
+        if (isWriting && isAtIt && (this.act === 'think' || this.act === 'ponder')) {
+          this.isBySight = true
+          this.show('reply')
+        } else if (!isWriting && this.isBySight) {
+          this.isBySight = false
+          if (isAtIt && this.act === 'reply') this.think()
+        }
+        return []
+      }
       this.sawStop ||= isBusy
-      if (isBusy || !this.sawStop || !isSure) return []
+      if (isBusy || isCovered || !this.sawStop || !isSure) return []
       const ids = [...this.open.keys()]
       this.open.clear()
       this.finish(this.isAtDesk ? 'pause' : 'idle', 'stopped')
       return ids
     }
-    if (isBusy && isSure) {
+    if (isWriting && isCovered) this.coveredAt = at
+    if ((isBusy && isSure) || (this.isByPage && isCovered && at - this.coveredAt! < HIDDEN)) {
       if (!this.isByPage) {
         this.isByPage = true
         this.begin()
       }
       if (isWriting !== (this.act === 'reply')) isWriting ? this.show('reply') : this.think()
-    } else if (!isBusy && this.isByPage) this.finish('done')
+    } else if (!isBusy && this.isByPage && (draft === 0 || isSure)) this.finish('done')
     return []
   }
 }

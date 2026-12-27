@@ -130,6 +130,12 @@ describe('threads', () => {
     assert.deepEqual([brain.look(true, true, 0), brain.look(false, false, 500), brain.look(false, false, 5000)], [[], [], []])
     assert.equal(acts.at(-1), 'reply')
   })
+  test('words that grow on the page are a reply, when nothing else is told', () => {
+    const { brain, acts, hear } = play()
+    hear(long)
+    for (const [isWriting, at] of [[false, 0], [true, 400], [false, 3000]]) brain.look(true, isWriting, at)
+    assert.deepEqual(acts, ['ponder', 'reply', 'think'])
+  })
   test('a stop button that is slow to go starts nothing new', () => {
     const { brain, acts, hear } = play()
     brain.look(true, false, 0)
@@ -188,6 +194,34 @@ describe('going by the page', () => {
     const { brain, acts } = play()
     for (const [isWriting, at] of [[false, 0], [false, 1300], [true, 1700], [false, 5000]]) brain.look(true, isWriting, at)
     assert.deepEqual(acts, ['ponder', 'reply', 'think'])
+  })
+  test('typing hides the stop button, which stops nothing', () => {
+    for (const isStream of [true, false]) {
+      const { brain, acts, hear } = play()
+      if (isStream) hear({ k: 'start' }, { k: 'text' })
+      const look = (...all) => assert.deepEqual(brain.look(...all), [])
+      for (const at of [0, 1300, 1700]) look(true, true, at)
+      for (const [at, draft] of [[2100, 1], [2500, 4], [9000, 4], [60_000, 30]]) look(false, true, at, draft)
+      assert.equal(acts.at(-1), 'reply')
+      // Sent, or taken back, and the stop button is there again.
+      for (const at of [60_400, 62_000]) look(true, true, at)
+      assert.equal(acts.at(-1), 'reply')
+    }
+  })
+  test('a draft that was there before hides nothing', () => {
+    const { brain, acts, hear } = play()
+    hear({ k: 'start' }, { k: 'text' })
+    brain.look(true, true, 0, 9)
+    brain.look(false, false, 5000, 9)
+    assert.deepEqual(brain.look(false, false, 6300, 9), [1])
+    assert.equal(acts.at(-1), 'pause')
+  })
+  test('by the page alone, a draft is no reason to go on for ever', () => {
+    const { brain, acts } = play()
+    for (const [isBusy, at, draft] of [[true, 0, 0], [true, 1300, 0], [false, 1700, 3], [false, 100_000, 3]]) brain.look(isBusy, false, at, draft)
+    assert.equal(acts.at(-1), 'ponder')
+    brain.look(false, false, 122_000, 3)
+    assert.equal(acts.at(-1), 'done')
   })
   test('a stop button that only flickers is nothing', () => {
     const { brain, acts } = play()

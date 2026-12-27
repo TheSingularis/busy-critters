@@ -8,21 +8,33 @@ import type { News } from './news'
 
 /** The chat itself, which has no thread. */
 const CHAT = ''
+type Said = News extends infer One ? (One extends News ? Omit<One, 'id' | 'isBeside'> : never) : never
 type Tool = { id: string; name: string; isOver: boolean }
 /** `past` has the tools that are over, as a list may go on naming them. */
 type Room = { isOn: boolean; tools: Map<string, string>; past: Set<string> }
 
 const textOf = (...all: unknown[]): string | undefined => all.find((one): one is string => typeof one === 'string' && one !== '')
+/** For a tool that is told of in words, such as `Ran a command`: one of the same kind. The words themselves go no further. */
+const LIKE: readonly (readonly [RegExp, string])[] = [
+  [/\b(web|brows|internet|site|page)/i, 'WebSearch'],
+  [/\b(sub)?agent/i, 'Agent'],
+  [/\b(messag|thread|coordinator)/i, 'SendMessage'],
+  [/\b(writ|wrote|edit|creat|updat|sav|publish)/i, 'Edit'],
+  [/\b(read|search|look|list|find|found|load|fetch|check|view)/i, 'Read'],
+]
+const nameIn = (words: string): string => (/^[\w.:-]+$/.test(words) ? words : (LIKE.find(([kind]) => kind.test(words))?.[1] ?? 'Bash'))
 /** Every tool of a list, whether it has names, or objects with one, or ids that lead to either. */
 export const toolsOf = (given: unknown): Tool[] => {
   if (typeof given !== 'object' || given === null) return []
   const all: [string | undefined, unknown][] = Array.isArray(given) ? given.map(one => [undefined, one]) : Object.entries(given)
   const count = new Map<string, number>()
 
-  return all.flatMap(([key, one]) => {
-    const tool = typeof one === 'object' && one !== null ? (one as Record<string, unknown>) : {}
-    const name = typeof one === 'string' ? one : textOf(tool.name, tool.tool_name, tool.tool, tool.type)
-    if (name === undefined) return []
+  return all.flatMap(([key, one]): Tool[] => {
+    if (Array.isArray(one)) return toolsOf(one)
+    const tool = typeof one === 'object' && one !== null ? (one as Record<string, any>) : {}
+    const said = typeof one === 'string' ? one : textOf(tool.name, tool.tool_name, tool.tool, tool.tool?.name, tool.label, tool.title, tool.display_name, tool.summary, tool.description, tool.text, tool.kind, tool.type)
+    if (said === undefined) return []
+    const name = nameIn(said)
     count.set(name, (count.get(name) ?? 0) + 1)
     const status = textOf(tool.status, tool.state) ?? ''
     const isOver = /^(done|completed?|success|succeeded|finished|failed|error|errored|stopped|cancell?ed|ended)$/.test(status) || [tool.done, tool.finished, tool.completed].includes(true) || [tool.ended_at, tool.finished_at, tool.completed_at, tool.done_at].some(at => at !== undefined && at !== null)
@@ -38,19 +50,22 @@ const SAME = 10_000
 /** How long the page may take to connect again, and then to be told who is working. */
 const COMES_BACK = 15_000
 const TOLD = 5000
+const WRITES = 3000
 
 export class Project {
   private rooms = new Map<string, Room>()
-  private here: string | undefined
-  /** The threads that have a helper in the project's chat. */
+  /** The thread that is open beside the chat, or in place of it, if there is one. */
+  private shown: string | undefined
+  /** The threads that have a helper in the chat. */
   private helpers = new Set<string>()
-  private letterAt = { in: Number.NEGATIVE_INFINITY, out: Number.NEGATIVE_INFINITY }
+  private letterAt = new Map<string, number>()
   private letters = 0
   private waiting: ReturnType<typeof setTimeout> | undefined
   private unsure = new Set<string>()
+  private resting = new Map<string, ReturnType<typeof setTimeout>>()
 
-  /** `where` is the thread that the page shows, if it shows one. */
-  constructor(private id: number, private tell: (news: News) => void, private where: () => string | undefined, private now: () => number = Date.now) {}
+  /** `where` is the thread that the page shows, if it shows one. The chat and that one are told of with a number each. */
+  constructor(private id: number, private besideId: number, private send: (news: News) => void, private where: () => string | undefined, private now: () => number = Date.now) {}
 
   private room(root: string): Room {
     const room = this.rooms.get(root) ?? { isOn: false, tools: new Map(), past: new Set() }
@@ -58,62 +73,82 @@ export class Project {
 
     return room
   }
-  /** Someone may have opened another thread. What went on in the last one is not his any more. */
-  look(): void {
-    const here = this.where() ?? CHAT
-    if (here === this.here) return
-    const { id, tell } = this
-    if (this.here !== undefined && this.room(this.here).isOn) tell({ k: 'end', id, how: 'old' })
-    for (const root of this.helpers) tell({ k: 'ended', id, task: root, how: 'completed' })
-    this.helpers.clear()
-    this.here = here
-    const { isOn, tools } = this.room(here)
-    if (isOn) {
-      tell({ k: 'start', id, isLong: true })
-      tools.forEach((name, tool) => tell({ k: 'tool', id, tool, name }))
-    }
-    for (const [root, room] of this.rooms) this.help(root, room.isOn)
+  private isSeen(root: string): boolean {
+    return root === CHAT || root === this.shown
   }
-  /** In the project's chat, every thread that works is a helper. */
+  private tell(root: string, news: Said): void {
+    this.send(root === CHAT ? ({ ...news, id: this.id } as News) : ({ ...news, id: this.besideId, isBeside: true } as News))
+  }
+  /** Someone may have opened another thread. */
+  look(): void {
+    const shown = this.where()
+    const { shown: was } = this
+    if (shown === was) return
+    if (was !== undefined && this.room(was).isOn) {
+      for (const tool of this.room(was).tools.keys()) this.tell(was, { k: 'result', tool, isBad: false })
+      this.tell(was, { k: 'end', how: 'old' })
+    }
+    this.shown = shown
+    if (was !== undefined) this.help(was, this.room(was).isOn)
+    if (shown === undefined) return
+    this.help(shown, false)
+    const { isOn, tools } = this.room(shown)
+    if (!isOn) return
+    this.tell(shown, { k: 'start', isLong: true })
+    tools.forEach((name, tool) => this.tell(shown, { k: 'tool', tool, name }))
+  }
+  /** Every other thread that works is a helper in the chat. */
   private help(root: string, isOn: boolean): void {
-    if (this.here !== CHAT || root === CHAT || isOn === this.helpers.has(root)) return
+    if (isOn === this.helpers.has(root)) return
     isOn ? this.helpers.add(root) : this.helpers.delete(root)
-    this.tell(isOn ? { k: 'left', id: this.id, task: root, what: 'agent' } : { k: 'ended', id: this.id, task: root, how: 'completed' })
+    this.tell(CHAT, isOn ? { k: 'left', task: root, what: 'agent' } : { k: 'ended', task: root, how: 'completed' })
   }
   private begin(root: string): void {
     const room = this.room(root)
     if (room.isOn) return
     room.isOn = true
-    if (root === this.here) this.tell({ k: 'start', id: this.id, isLong: true })
-    else this.help(root, true)
+    this.isSeen(root) ? this.tell(root, { k: 'start', isLong: true }) : this.help(root, true)
   }
   private end(root: string, reason: unknown, isOld = false): void {
     const room = this.room(root)
     ;[...room.tools.keys()].forEach(tool => this.finish(root, tool))
     if (!room.isOn) return
     room.isOn = false
+    clearTimeout(this.resting.get(root))
     const why = String(reason ?? '')
     const how = isOld ? 'old' : /limit|usage/.test(why) ? 'limit' : /stop|interrupt|cancel|abort/.test(why) ? 'cut' : /error|fail/.test(why) ? 'error' : 'done'
-    if (root === this.here) this.tell({ k: 'end', id: this.id, how })
-    else this.help(root, false)
+    this.isSeen(root) ? this.tell(root, { k: 'end', how }) : this.help(root, false)
   }
   private finish(root: string, tool: string): void {
     const { tools } = this.room(root)
     const name = tools.get(tool) ?? ''
     tools.delete(tool)
-    if (root === this.here) {
-      if (isLetter(name)) this.letterAt.out = this.now()
-      this.tell({ k: 'result', id: this.id, tool, isBad: false })
-    } else if (this.here === CHAT && name.endsWith('message_coordinator')) this.letter('in')
+    // One that was told of already is no second letter.
+    if (this.isSeen(root)) this.tell(root, { k: 'result', tool, isBad: isLetter(name) && !this.isNew(root, 'out') })
+    if (root !== CHAT && name.endsWith('message_coordinator')) this.letter(CHAT, 'in')
   }
-  private letter(way: 'in' | 'out'): void {
-    const { id, tell } = this
-    if (this.now() - this.letterAt[way] < SAME) return
-    this.letterAt[way] = this.now()
-    if (way === 'in') return tell({ k: 'letter', id })
+  private isNew(root: string, way: 'in' | 'out'): boolean {
+    const isSame = this.now() - (this.letterAt.get(`${way} ${root}`) ?? Number.NEGATIVE_INFINITY) < SAME
+    if (!isSame) this.letterAt.set(`${way} ${root}`, this.now())
+
+    return !isSame
+  }
+  /** `to` is the thread it is for, which may have a helper to throw it to. */
+  private letter(root: string, way: 'in' | 'out', to?: string): void {
+    // Only someone who is at work can have written one.
+    if (!this.isSeen(root) || (way === 'out' && !this.room(root).isOn) || !this.isNew(root, way)) return
+    if (way === 'in') return this.tell(root, { k: 'letter' })
     const tool = `letter ${this.letters++}`
-    tell({ k: 'tool', id, tool, name: 'SendMessage' })
-    tell({ k: 'result', id, tool, isBad: false })
+    this.tell(root, { k: 'tool', tool, name: 'SendMessage', ...(to !== undefined && { to }) })
+    this.tell(root, { k: 'result', tool, isBad: false })
+  }
+  /** He writes, or has just written. If nothing else comes, he is back at his thoughts in a while. */
+  private write(root: string): void {
+    this.tell(root, { k: 'text' })
+    clearTimeout(this.resting.get(root))
+    this.resting.set(root, setTimeout(() => {
+      if (this.room(root).isOn && this.isSeen(root)) this.tell(root, { k: 'thinking' })
+    }, WRITES))
   }
 
   /** Whoever isn't heard of again after the connection was gone has stopped meanwhile. */
@@ -143,7 +178,7 @@ export class Project {
       else if ('tools' in given) this.hearTools(root, toolsOf(given.tools))
       else if ('text' in given) {
         this.begin(root)
-        if (root === this.here && textOf(given.text) !== undefined) this.tell({ k: 'text', id: this.id })
+        if (this.isSeen(root) && textOf(given.text) !== undefined) this.write(root)
       } else if ('model_started_at' in given) this.begin(root)
 
       return true
@@ -163,7 +198,7 @@ export class Project {
     if (added.length > 0) this.begin(root)
     for (const { id, name } of added) {
       tools.set(id, name)
-      if (root === this.here) this.tell({ k: 'tool', id: this.id, tool: id, name })
+      if (this.isSeen(root)) this.tell(root, { k: 'tool', tool: id, name })
     }
     for (const [id, name] of before) {
       const now = listed.find(one => one.id === id)
@@ -175,11 +210,18 @@ export class Project {
     }
     for (const id of past) if (!listed.some(one => one.id === id)) past.delete(id)
   }
-  /** Something was posted. Of a note about a message between threads, only which way it went is looked at. */
-  private hearRow({ body, created_at: at, id, thread_root_id, thread_id, thread_ts }: any): void {
-    if (typeof body !== 'string' || !body.startsWith('{') || !(this.now() - Date.parse(at) < PAST)) return
-    const root = textOf(thread_root_id, thread_id, thread_ts) ?? CHAT
-    if ((root === id ? CHAT : root) !== this.here) return
+  /**
+   * Something was posted. Of a note about a message between threads, only which way it went is looked at, and whether it
+   * was to or from another thread than the chat.
+   */
+  private hearRow({ body, created_at: at, id, thread_root_id, author_agent_id: author }: any): void {
+    if (typeof body !== 'string' || !(this.now() - Date.parse(at) < PAST)) return
+    const given = textOf(thread_root_id) ?? CHAT
+    const root = given === id ? CHAT : given
+    if (!body.startsWith('{')) {
+      if (textOf(author) !== undefined && this.isSeen(root) && this.room(root).isOn) this.write(root)
+      return
+    }
     let note: any
     try {
       note = JSON.parse(body)
@@ -187,7 +229,11 @@ export class Project {
       return
     }
     if (note?.kind !== 'activity' || note.tool !== 'send_message') return
-    if (note.direction === 'received') this.letter('in')
-    else if (note.direction === 'sent' && this.room(root).isOn) this.letter('out')
+    const isIn = note.direction === 'received'
+    if (!isIn && note.direction !== 'sent') return
+    // The thread that it is in has it this way round, and the chat, if that is the other end, the other way.
+    this.letter(root, isIn ? 'in' : 'out')
+    if (root === CHAT || note.peer_thread_id !== undefined || note.link_thread_id !== undefined) return
+    isIn ? this.letter(CHAT, 'out', root) : this.letter(CHAT, 'in')
   }
 }

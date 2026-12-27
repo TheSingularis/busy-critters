@@ -9,7 +9,7 @@ const COMPLETION = '/api/organizations/o/chat_conversations/c/completion'
 const page = answer => {
   const [told, heard] = [[], []]
   const window = { fetch: answer, postMessage: data => told.push(structuredClone(data)), addEventListener: (_, listen) => heard.push(listen) }
-  vm.runInNewContext(code, { window, location: { origin: 'https://claude.ai', href: 'https://claude.ai/new' }, Request, URL, TextDecoder, Proxy, Reflect })
+  vm.runInNewContext(code, { window, location: { origin: 'https://claude.ai', href: 'https://claude.ai/new', pathname: '/new' }, document: { querySelectorAll: () => [] }, setInterval: () => 0, setTimeout, clearTimeout, Request, URL, TextDecoder, Proxy, Reflect, performance })
   return { window, told, news: () => told.map(({ news }) => news), say: data => heard.forEach(listen => listen({ source: window, data })), post: (path = COMPLETION, init) => window.fetch(path, { method: 'POST', ...init }) }
 }
 const event = data => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`
@@ -107,6 +107,46 @@ describe('the page script', () => {
     await answer.window.fetch('/api/new_way_to_answer', { method: 'POST' })
     await later()
     assert.deepEqual([other.told.length, answer.news().length], [0, 6])
+  })
+  describe("a project's page", () => {
+    const of = (root, more) => ({ session_id: 'x', thread_root_id: root, at: 'x', ...more })
+    const line = (name, data) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`
+    const works = line('session_activity', of(null, { working: true }))
+    /** Connections that stay open until the test is over. */
+    const connect = async count => {
+      const [ways, cancelled] = [[], []]
+      const { window, news } = page(async () => new Response(new ReadableStream({ start: way => void ways.push(way), cancel: () => void cancelled.push(1) }), { headers: { 'content-type': 'text/event-stream' } }))
+      for (let i = 0; i < count; i++) void (await window.fetch(`/v1/code/channels/chan_1/messages/stream${i > 0 ? '?view=PRIVATE' : ''}`)).body.cancel()
+      return { news, cancelled, report: () => window.busyCritters(), send: async (i, text) => { ways[i].enqueue(new TextEncoder().encode(text)); await later(10) } }
+    }
+    const shapes = { list: [{ tool_use_id: 'a', name: 'Bash', input: 'PRIVATE' }], names: ['Bash'], byId: { a: { tool_name: 'Bash' } }, nested: [{ id: 'a', tool: { name: 'Bash' } }], words: [{ id: 'a', label: 'Ran a PRIVATE command' }] }
+    for (const [what, tools] of Object.entries(shapes)) test(`its tools go all the way, and into the report, as ${what}`, async () => {
+      const { news, send, report } = await connect(1)
+      await send(0, works + line('session_recent_tools', of(null, { tools })))
+      assert.deepEqual(news().map(({ k, name }) => [k, name]), [['start', undefined], ['tool', 'Bash']])
+      assert.match(report(), /session_recent_tools chat [[{]/)
+      assert.doesNotMatch(report(), /PRIVATE|FAILED/)
+    })
+    test('an older connection is still heard when there is another to the same address', async () => {
+      const { news, send, report } = await connect(2)
+      await send(0, works)
+      await send(1, works)
+      await send(0, line('session_recent_tools', of(null, { tools: shapes.list })))
+      assert.deepEqual(news().map(({ k }) => k), ['start', 'tool'])
+      assert.match(report(), /opened with view, 2 at once/)
+    })
+    test('but not without end', async () => {
+      const { cancelled, send } = await connect(5)
+      for (let i = 0; i < 5; i++) await send(i, works)
+      assert.equal(cancelled.length, 2)
+    })
+    test('a note that goes wrong is in the report, and the next one is heard', async () => {
+      const { news, send, report } = await connect(1)
+      await send(0, works + line('session_recent_tools', of(null, { tools: [{ tool_use_id: 'a', name: 'Bash', status: 'x' }], text: 1 })) + 'event: odd\ndata: {PRIVATE\n\n' + line('session_activity', of(null, { working: false })))
+      assert.equal(news().at(-1).k, 'end')
+      assert.match(report(), /odd \(not JSON\)/)
+      assert.doesNotMatch(report(), /PRIVATE/)
+    })
   })
   test('lets go of a stream when it is told to, so that the request can close', async () => {
     let isClosed = false

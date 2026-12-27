@@ -32,6 +32,17 @@ async function follow(how) {
   const reader = (await fetch(how === 'project' ? '/v1/code/channels/chan_abc4/messages/stream' : '/v1/code/sessions/cse_abc3/events/stream')).body.getReader()
   while (!(await reader.read()).done);
 }
+/** Opens a thread beside the chat, with a message box of its own. */
+function beside() {
+  history.replaceState(null, '', '/code/project/chan_abc4?thread=cmsg_abc')
+  const [one, box] = [document.createElement('section'), document.createElement('div')]
+  box.id = 'second'
+  box.style.cssText = 'position:fixed;bottom:20px;left:480px;width:400px;box-sizing:border-box;background:#eee;border:1px solid #ccc;border-radius:16px;padding:12px'
+  box.innerHTML = '<div data-testid="chat-input" contenteditable="true" style="min-height:40px">Test</div>'
+  document.querySelector('#box').style.cssText += ';left:20px;width:440px'
+  one.append(box)
+  document.body.append(one)
+}
 /** A chat whose words come in some way that nobody knows, under a stop button with a name in another language. */
 function write() {
   const [main, button] = [document.createElement('main'), document.createElement('button')]
@@ -86,7 +97,7 @@ const THREAD = [[asked], [does('a', 'Bash')], [did('a'), does('b', 'mcp__hearthb
 const of = (thread_root_id, more) => ({ session_id: 'cse_abc', thread_root_id, at: new Date().toISOString(), ...more })
 const PROJECT = [
   [of(null, { working: true, turn_started_at: 'x' })],
-  [of(null, { tools: [{ tool_use_id: 'a', name: 'Bash', title: 'PRIVATE' }] }), of('cmsg_abc', { working: true })],
+  [of(null, { tools: [{ tool_use_id: 'a', name: 'Bash', title: 'PRIVATE' }] }), of('cmsg_abc', { working: true }), of('cmsg_abc', { tools: [{ tool_use_id: 'z', name: 'WebSearch' }] })],
   [of(null, { tools: [{ tool_use_id: 'b', name: 'mcp__hearthbot__message_thread' }] })],
   [of(null, { tools: [{ tool_use_id: 'c', name: 'Read' }] })],
   [of(null, { tools: [] }), of(null, { text: 'PRIVATE', tool_use_id: 'd' })],

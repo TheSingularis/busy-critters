@@ -1,0 +1,98 @@
+/** Finds what is needed of claude.ai's page: its message boxes, its stop button, and whether an answer is being written. */
+/** All that this relies on in claude.ai's page. When the site changes, look here first. */
+const PAGE = {
+  input: ['[data-testid="chat-input"]', 'div.ProseMirror[contenteditable="true"]'],
+  stop: ['[data-testid="chat-input-stop"]', 'button[aria-label="Stop response"]'],
+  /** What a stop button in the message box may be called, where it is none of those. The microphone has one too. */
+  stops: /^(stop|interrupt)\b(?!.*(record|dictat|listen|voice|mic))/i,
+  writing: '[data-is-streaming="true"]',
+}
+
+export const isShown = (one: Element): boolean => {
+  const { width, height } = one.getBoundingClientRect()
+
+  return width > 0 && height > 0
+}
+const find = (selectors: readonly string[], within: ParentNode = document): Element | undefined => {
+  for (const selector of selectors) {
+    const one = [...within.querySelectorAll(selector)].find(isShown)
+    if (one !== undefined) return one
+  }
+  return undefined
+}
+/** The box one sees around the input: the outermost thing near it with round corners and a background, border or shadow. */
+const boxOf = (input: Element): Element => {
+  let box = input
+  for (let one: Element | null = input, i = 0; one !== null && one !== document.body && i < 10; one = one.parentElement, i++) {
+    const style = getComputedStyle(one)
+    const isDrawn = !/^(transparent|rgba\(.*, 0\))$/.test(style.backgroundColor) || style.boxShadow !== 'none' || parseFloat(style.borderTopWidth) > 0
+    if (parseFloat(style.borderTopLeftRadius) >= 6 && isDrawn && one.getBoundingClientRect().height < innerHeight * 0.7) box = one
+  }
+  return box
+}
+
+/** Whether a picture is nothing but a filled square, as on a stop button in any language. */
+const isSquare = (svg: SVGSVGElement): boolean => {
+  const shapes = [...svg.querySelectorAll<SVGGeometryElement>('path, rect, circle, line, polyline, polygon, ellipse')]
+  const [shape] = shapes
+  if (shapes.length !== 1 || shape === undefined) return false
+  const { x, y, width, height } = shape.getBBox()
+  if (width === 0 || Math.abs(width - height) > width * 0.1) return false
+
+  return [[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]].every(([across = 0, down = 0]) => shape.isPointInFill(new DOMPoint(x + width * across, y + height * down)))
+}
+/** A message box, and the part of the page that goes with it. */
+export type Place = { box: Element; panel: Element }
+/** The message box of the chat, and the one of the thread that is open beside it. */
+export const places = (): Place[] => {
+  const input = find(PAGE.input)
+  if (input === undefined) return []
+  const box = boxOf(input)
+  const alone = [{ box, panel: document.body }]
+  if (!/\bcmsg_/.test(location.href)) return alone
+  const boxes = [...new Set([...document.querySelectorAll(PAGE.input.join())].filter(isShown).map(boxOf))]
+  const [first, ...others] = boxes.filter(one => !boxes.some(other => other !== one && other.contains(one))).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+  const last = others.at(-1)
+  // One above the other are not two conversations.
+  if (first === undefined || last === undefined || first.getBoundingClientRect().right > last.getBoundingClientRect().left) return alone
+  const panelOf = (one: Element, other: Element): Element => {
+    let panel = one
+    while (panel.parentElement !== null && !panel.parentElement.contains(other)) panel = panel.parentElement
+    return panel
+  }
+
+  return [{ box: first, panel: panelOf(first, last) }, { box: last, panel: panelOf(last, first) }]
+}
+/** How the stop button was found, if there is one. */
+export const stopIn = ({ box, panel }: Place): 'name' | 'label' | 'shape' | undefined => {
+  if (find(PAGE.stop, panel) !== undefined) return 'name'
+  const buttons = [...box.querySelectorAll('button')].filter(isShown)
+  if (buttons.some(one => PAGE.stops.test(one.getAttribute('aria-label') ?? one.title) || /(^|-)(stop|interrupt)(-|$)/.test(one.dataset.testid ?? ''))) return 'label'
+  // A label that says something else, such as that the microphone is on, counts for more than the picture.
+  return buttons.some(one => !/record|dictat|listen|voice|mic/i.test(one.getAttribute('aria-label') ?? '') && [...one.querySelectorAll('svg')].some(isSquare)) ? 'shape' : undefined
+}
+
+const TYPED = '[contenteditable="true"], textarea'
+/** How much is typed in a message box. */
+export const draftIn = ({ box }: Place): number => [...box.querySelectorAll(TYPED), box].reduce((sum, one) => sum + (one instanceof HTMLTextAreaElement ? one.value.length : one.matches(TYPED) ? (one.textContent?.trim().length ?? 0) : 0), 0)
+/** A reply adds this many letters to the page between two looks, twice in a row, and may rest for so long, in milliseconds. */
+const LETTERS = 6
+const RESTS = 2500
+/** Says whether an answer is being written. Where the page doesn't say, by how much text there is: its length is all that is looked at. */
+export const writingWatch = (): ((place: Place, now: number) => boolean) => {
+  let long = 0
+  let growing = 0
+  let grewAt = Number.NEGATIVE_INFINITY
+
+  return ({ box, panel }, now) => {
+    if (panel.querySelector(PAGE.writing) !== null) return true
+    // What someone types is not Claude's, in whichever message box.
+    const typed = [...panel.querySelectorAll(TYPED)].filter(one => !box.contains(one)).reduce((sum, one) => sum + (one.textContent?.length ?? 0), 0)
+    const length = (panel.textContent?.length ?? 0) - (box.textContent?.length ?? 0) - typed
+    growing = length - long >= LETTERS ? growing + 1 : 0
+    long = length
+    if (growing >= 2) grewAt = now
+
+    return now - grewAt < RESTS
+  }
+}

@@ -1,5 +1,9 @@
-/** What `tap.ts` reports. Never any words: only that something began or ended, the names of tools, and who a message is for. */
-export type News =
+/**
+ * What `tap.ts` reports. Never any words: only that something began or ended, the names of tools, and who a message is for.
+ * `isBeside` is for what goes on in a thread that is open beside its project's chat.
+ */
+export type News = Kind & { isBeside?: true }
+type Kind =
   /** `isLong` is for a thread, whose stream goes on from one answer to the next and says itself when each is over. */
   | { k: 'start'; id: number; isLong?: boolean }
   | { k: 'thinking'; id: number }

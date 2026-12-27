@@ -113,10 +113,24 @@ describe('in Chromium', { timeout: 120_000 }, () => {
     const acts = await until(() => page.evaluate(() => window.acts), now => now.includes('done'), 12_000)
     assert.deepEqual(acts, ['ponder', 'reply', 'done'])
   })
+  test('he goes on while someone types, though the stop button is hidden and the typed words grow', async () => {
+    const type = async () => {
+      await until(() => page.evaluate(() => window.acts), now => now.includes('reply'))
+      await page.evaluate(() => { document.querySelector('[aria-label="Zastavit"]').remove(); document.querySelector('[data-testid="chat-input"]').textContent = 'x' })
+      await page.locator('[data-testid="chat-input"]').pressSequentially('a message that takes a while to type', { delay: 60 })
+      return page.evaluate(() => [...window.acts])
+    }
+    await page.evaluate(() => { acts.length = 0; document.querySelector('[data-testid="chat-input"]').textContent = ''; write() })
+    assert.ok(!(await type()).includes('done'))
+    await page.evaluate(() => { document.querySelector('[data-testid="chat-input"]').textContent = '' })
+    assert.equal((await until(() => page.evaluate(() => window.acts), now => now.at(-1) === 'done')).at(-1), 'done')
+    await page.evaluate(() => { document.querySelector('[data-testid="chat-input"]').textContent = 'Test' })
+  })
   test('the report has kinds and numbers, and nothing else', async () => {
     const report = await page.evaluate(() => busyCritters())
     assert.match(report, /socket claude\.ai\/v1\/sessions\/ws\/:id\/subscribe/)
-    assert.match(report, /tools:\[\{tool_use_id:text,name:'Read'/)
+    assert.match(report, /chat \[\{tool_use_id:text,name:'Read'/)
+    assert.match(report, /s tool Read/)
     assert.doesNotMatch(report, /PRIVATE|abc/)
   })
   test('only he can be clicked, not the page around him', async () => {
@@ -154,6 +168,20 @@ describe('in Chromium', { timeout: 120_000 }, () => {
     assert.equal(await until(place, found => found === null), null)
     await settings(popup => popup.locator('#on').click())
     assert.notEqual(await until(place, found => found !== null), null)
+  })
+  test('with a thread open beside the chat there is one on each, and each keeps to its own', async () => {
+    const other = await browser.newPage()
+    await other.goto(server.url)
+    await other.evaluate(() => beside())
+    const hosts = () => other.evaluate(() => [...document.querySelectorAll('busy-critters')].filter(one => one.style.display === 'block').map(one => ({ act: one.dataset.act, right: one.getBoundingClientRect().right })))
+    const [chat, thread] = await until(hosts, now => now.length === 2)
+    assert.ok(chat.right < 460 && thread.right > 480)
+    await other.evaluate(() => { void follow('project') })
+    const acts = [[], []]
+    await until(hosts, now => { now.forEach(({ act }, i) => { if (acts[i].at(-1) !== act) acts[i].push(act) }); return now[0].act === 'done' })
+    assert.deepEqual(acts[0].filter(one => one !== 'think' && one !== 'idle'), THREAD_ACTS)
+    assert.deepEqual(acts[1].filter(one => one !== 'think' && one !== 'idle' && one !== 'ponder' && one !== 'done'), ['web'])
+    await other.close()
   })
   test('a page without a message box stays as it is', async () => {
     const other = await browser.newPage()

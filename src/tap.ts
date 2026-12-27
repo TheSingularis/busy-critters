@@ -18,7 +18,14 @@ const PATH = /\/(retry_)?completion$/
 const MOST_THREADS = 6
 let last = 0
 const readers = new Map<number, ReadableStreamDefaultReader<Uint8Array>>()
-const tell = (news: News): void => window.postMessage({ from: FROM, news }, location.origin)
+/** The last things that were told, and when, for `busyCritters()`. */
+const told: string[] = []
+const tell = (news: News): void => {
+  const more = 'name' in news ? news.name : 'how' in news ? news.how : 'what' in news ? news.what : 'to' in news ? 'to' : ''
+  told.push(`${Math.round(performance.now() / 1000)}s ${news.isBeside ? 'beside ' : ''}${news.k} ${more}`.trim())
+  if (told.length > 60) told.shift()
+  window.postMessage({ from: FROM, news }, location.origin)
+}
 
 const urlOf = (input: unknown): URL | undefined => {
   try {
@@ -34,25 +41,20 @@ const seen = new Map<string, Record<string, number>>()
 /** An address without anything that says whose it is. */
 const plain = (path: string): string => path.replace(/[^/]*\d[^/]*|[^/]{25,}/g, part => (/^v\d$/.test(part) ? part : ':id'))
 const note = (how: string, url: URL, kind: string): void => {
+  // Connectors' own, which say nothing of any chat.
+  if (/\/mcp\//.test(url.pathname)) return
   const key = `${how} ${url.hostname}${plain(url.pathname)}`
   const kinds = seen.get(key) ?? {}
   if (seen.size < 80) seen.set(key, kinds)
   if (kind in kinds || Object.keys(kinds).length < 40) kinds[kind] = (kinds[kind] ?? 0) + 1
 }
 /** Words that only ever say what kind of thing something is. */
-const KINDS = /^(type|subtype|event_type|kind|tool|tool_name|status|state|reason|direction)$/
+const KINDS = /^(type|kind|tool|tool_name|status|state|reason|direction)$/
 /** What something is made of: the names of its fields and what kind of value each has, but no value that anyone wrote. */
 const shapeOf = (value: unknown, key = '', isTool = false, depth = 0): string => {
-  if (Array.isArray(value)) return `[${value.slice(-2).map(one => shapeOf(one, key === 'tools' ? 'tool' : '', key === 'tools', depth + 1)).join()}]`
+  if (Array.isArray(value)) return `[${value.slice(-3).map(one => shapeOf(one, key === 'tools' ? 'tool' : '', key === 'tools', depth + 1)).join()}]`
   if (typeof value === 'string') {
     if ((KINDS.test(key) || (isTool && key === 'name')) && /^[\w.:-]{1,60}$/.test(value)) return `'${value}'`
-    if (key === 'body' && value.startsWith('{')) {
-      try {
-        return `json${shapeOf(JSON.parse(value), '', false, depth + 1)}`
-      } catch {
-        // Only words after all.
-      }
-    }
     return value === '' ? "''" : 'text'
   }
   if (typeof value !== 'object' || value === null) return typeof value === 'number' ? 'number' : String(value)
@@ -64,7 +66,15 @@ const kindOf = (event: any): string => {
   const inner = event?.payload ?? event?.data ?? event?.event
   const names = [event?.type ?? event?.event_type, event?.subtype, inner?.type, inner?.subtype].filter(name => typeof name === 'string' && /^[\w.:-]{1,60}$/.test(name))
 
-  return names.length > 0 ? names.join(' ') : shapeOf(event).slice(0, 700)
+  return names.length > 0 ? names.join(' ') : `{${Object.keys(event ?? {}).filter(key => /^[a-z_]{1,40}$/i.test(key)).slice(0, 8).join()}}`
+}
+/** A project's note: its name, whose it is, and what its tools look like. */
+const noteOf = (event: any): string => {
+  const root = event?.thread_root_id
+  const whose = root === undefined ? '' : root === null || root === '' ? ' chat' : root === threadHere() ? ' open' : ' other'
+  const more = 'tools' in Object(event) ? ` ${shapeOf(event.tools, 'tools')}` : 'working' in Object(event) ? ` ${shapeOf(event.working)} ${shapeOf(event.reason, 'reason')}` : typeof event?.body === 'string' && event.body.startsWith('{') ? ` ${/"kind":"(\w+)"/.exec(event.body)?.[1]} ${/"direction":"(\w+)"/.exec(event.body)?.[1] ?? ''}` : ''
+
+  return `${whose}${more}`.slice(0, 500)
 }
 
 /** Each thread by its id, or else its address, so that it stays the same one when the page connects again. */
@@ -84,7 +94,7 @@ const projects = new Map<string, Project>()
 const projectAt = ({ pathname }: URL): Project => {
   const known = projects.get(pathname)
   if (known !== undefined) return known
-  const project = new Project(++last, tell, threadHere)
+  const project = new Project(++last, ++last, tell, threadHere)
   projects.set(pathname, project)
   setInterval(() => project.look(), 500)
 
@@ -92,19 +102,26 @@ const projectAt = ({ pathname }: URL): Project => {
 }
 const CHANNEL = /\/channels\/[^/]+\/messages\/stream$/
 
-type Reading = { reader: ReadableStreamDefaultReader<Uint8Array>; thread: Thread | Project }
-const threadReaders = new Map<string, Reading>()
-const readThread = (path: string, reading: Reading): void => {
-  void threadReaders.get(path)?.reader.cancel().catch(() => undefined)
-  threadReaders.delete(path)
-  threadReaders.set(path, reading)
-  const [oldest] = threadReaders
-  if (threadReaders.size > MOST_THREADS && oldest !== undefined) {
-    threadReaders.delete(oldest[0])
-    void oldest[1].reader.cancel().catch(() => undefined)
-    oldest[1].thread.close()
-  }
+type Reading = { path: string; reader: ReadableStreamDefaultReader<Uint8Array>; thread: Thread | Project }
+/** The connections that are being read, the oldest first. */
+let readings: Reading[] = []
+const isRead = (path: string): boolean => readings.some(one => one.path === path)
+const letGoOf = (one: Reading): void => {
+  readings = readings.filter(other => other !== one)
+  void one.reader.cancel().catch(() => undefined)
+  if (!isRead(one.path)) one.thread.close()
 }
+/** A project's page may have more than one connection to the same address at once, and each may be told other things. */
+const MOST_ALIKE = 3
+const readThread = (path: string, reader: Reading['reader'], thread: Reading['thread']): void => {
+  if (!isRead(path)) thread.open()
+  readings.push({ path, reader, thread })
+  const alike = readings.filter(one => one.path === path)
+  if (alike.length > (thread instanceof Project ? MOST_ALIKE : 1)) letGoOf(alike[0]!)
+  if (readings.length > MOST_THREADS) letGoOf(readings[0]!)
+}
+/** What went wrong here while a note was read. The report has it, as the page must not notice. */
+const wrong = (url: URL, name: string, error: unknown): void => note('stream', url, `${name.trim()} FAILED ${String(error).slice(0, 160)}`)
 
 const follow = async (id: number, url: URL, copy: Response, isKnown: boolean): Promise<void> => {
   const reader = copy.body?.getReader()
@@ -131,26 +148,31 @@ const follow = async (id: number, url: URL, copy: Response, isKnown: boolean): P
         try {
           event = JSON.parse(line.slice(5))
         } catch {
+          note('stream', url, `${name}(not JSON)`)
           continue
         }
-        note('stream', url, name + kindOf(event))
-        if (CHANNEL.test(url.pathname)) {
+        if (!CHANNEL.test(url.pathname)) note('stream', url, name + kindOf(event))
+        else {
+          note('stream', url, name.trim() + noteOf(event))
           const project = projectAt(url)
           if (thread === undefined) {
             thread = project
-            project.open()
             readers.delete(id)
-            readThread(url.pathname, { reader, thread })
+            readThread(url.pathname, reader, thread)
+            note('stream', url, `(opened with ${[...url.searchParams.keys()].join() || 'nothing'}, ${readings.filter(one => one.path === url.pathname).length} at once)`)
           }
-          project.hear(event)
+          try {
+            project.hear(event)
+          } catch (error) {
+            wrong(url, name, error)
+          }
           continue
         }
         if (!isStarted && threadAt(url).hear(event)) {
           if (thread !== undefined) continue
           thread = threadAt(url)
-          thread.open()
           readers.delete(id)
-          readThread(url.pathname, { reader, thread })
+          readThread(url.pathname, reader, thread)
         }
         if (thread !== undefined) continue
         // Some other stream of the page's, until it turns out to be an answer.
@@ -169,10 +191,8 @@ const follow = async (id: number, url: URL, copy: Response, isKnown: boolean): P
     how = 'cut'
   }
   readers.delete(id)
-  if (thread !== undefined && threadReaders.get(url.pathname)?.reader === reader) {
-    threadReaders.delete(url.pathname)
-    thread.close()
-  }
+  const mine = readings.find(one => one.reader === reader)
+  if (mine !== undefined) letGoOf(mine)
   if (isStarted) tell({ k: 'end', id, how })
 }
 
@@ -191,7 +211,6 @@ window.fetch = new Proxy(window.fetch, {
       return asked.then(
         response => {
           try {
-            note(`fetch ${method}`, url, (response.headers.get('content-type') ?? 'nothing').split(';')[0]!)
             if (response.headers.get('content-type')?.includes('event-stream') === true) void follow(id, url, response.clone(), isKnown)
             else if (isKnown) tell({ k: 'end', id, how: response.status === 429 ? 'limit' : response.ok ? 'done' : 'error' })
           } catch {
@@ -275,10 +294,10 @@ if (typeof window.SharedWorker === 'function') window.SharedWorker = watchWorker
 /** For whoever wants to say what he misses: `copy(busyCritters())` in the browser's console. It has kinds and numbers, and no words of any chat. */
 Object.defineProperty(window, 'busyCritters', {
   value: () => {
-    const host = document.querySelector<HTMLElement>('busy-critters')
+    const hosts = [...document.querySelectorAll<HTMLElement>('busy-critters')].filter(({ style }) => style.display !== 'none')
     const input = [...document.querySelectorAll('[contenteditable="true"], textarea')].at(-1)
     const buttons = [...(input?.closest('form, fieldset') ?? input?.parentElement?.parentElement?.parentElement?.parentElement)?.querySelectorAll('button') ?? []]
 
-    return JSON.stringify({ page: plain(location.pathname), thread: threadHere() !== undefined, act: host?.dataset.act, stop: host?.dataset.stop, mains: [...document.querySelectorAll('main')].map(one => one.contains(input ?? null)), marked: document.querySelectorAll('[data-is-streaming]').length, buttons: buttons.map(one => [one.getAttribute('aria-label'), one.dataset.testid]), seen: Object.fromEntries(seen) }, null, 1)
+    return JSON.stringify({ page: plain(location.pathname), thread: threadHere() !== undefined, critters: hosts.map(({ dataset: { act, stop } }) => [act, stop]), mains: [...document.querySelectorAll('main')].map(one => one.contains(input ?? null)), marked: document.querySelectorAll('[data-is-streaming]').length, buttons: buttons.map(one => [one.getAttribute('aria-label'), one.dataset.testid]), told, seen: Object.fromEntries(seen) }, null, 1)
   },
 })
