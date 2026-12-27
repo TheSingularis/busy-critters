@@ -25,7 +25,7 @@ First version:
 1. Sign in at https://addons.mozilla.org/developers/ with a Mozilla account.
 2. Select **Submit a New Add-on**.
 3. Select **On this site** for listed, or **On your own** for unlisted.
-4. Upload `busy-critters-firefox-<version>.zip`.
+4. Upload `busy-critters-firefox-<version>.zip`. For compatibility, select **Firefox** only. Nobody has tested the extension on Android.
 5. When you are asked about source code, select **Yes** and upload `busy-critters-source-<version>.zip`. It is necessary because esbuild bundles the code.
 6. For listed, complete the description from `store/listing.md`.
 7. Submit the version.
@@ -101,9 +101,20 @@ There is no automatic upload for Safari here. Do steps 4 to 7 for each version.
 
 ## Send an update
 
-1. Change `CHANGELOG.md` and commit it.
-2. Run `npm version patch`, `minor` or `major`.
+1. On `main`, add a section for the new version to `CHANGELOG.md`, for example `## 0.3.0`. Commit it.
+2. Run `npm version patch`, `minor` or `major`. This sets the version, commits it and makes the tag.
 3. Run `git push --follow-tags`.
 4. Look at the `Release` workflow in the **Actions** tab.
 
-Each store reviews an update before users get it. If a store refuses a version, correct it and use a new version number.
+The workflow tests the version and makes a GitHub release with a ZIP file for each browser. Then it sends the version to each store that is connected. The text from `CHANGELOG.md` goes on the GitHub release and on the Firefox page.
+
+### Rules
+
+- Only a version tag makes a release. A push to `main` without a tag does not.
+- The tag is `v` and the version in `package.json`, for example `v0.3.0`. The tagged commit must be on `main`.
+- `CHANGELOG.md` must have a section for the version. If not, `npm version` stops before it makes a tag.
+- Use `patch` for a fix, `minor` for a new character, animation or setting, and `major` for a change that breaks something for users.
+- Use each version number one time. Do not move or delete a tag after you push it.
+- Do not tag a version that you uploaded to a store by hand after you connect that store. The store refuses the same version again.
+
+Each store can review an update before users get it. If a store refuses a version, correct it and use a new version number.

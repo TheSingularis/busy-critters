@@ -162,11 +162,7 @@ The wardrobe of busy-clawd, the letters between sessions, the background termina
 
 ## Release
 
-1. Change `CHANGELOG.md` and commit it.
-2. Run `npm version minor`.
-3. Run `git push --follow-tags`.
-
-The `Release` workflow tests the version and makes a GitHub release with a ZIP file for each browser. [PUBLISHING.md](PUBLISHING.md) tells you how to connect the stores.
+A version tag on `main` makes a release. [PUBLISHING.md](PUBLISHING.md#send-an-update) has the steps and the rules, and tells you how to connect the stores.
 
 ## Build notes for store reviewers
 
