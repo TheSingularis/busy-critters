@@ -36,7 +36,7 @@
 | Runs out of usage | Puts on a nightcap and has cocoa |
 | Waits for you | Does one of 24 small idles, then falls asleep |
 
-It follows ordinary chats, project chats and their threads, and Claude Code on the web.
+It follows ordinary chats, project chats and their threads, and Claude Code on the web. With a thread open beside a project's chat, each message box has a critter of its own.
 
 Click your critter and it waves.
 

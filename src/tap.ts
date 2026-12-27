@@ -7,6 +7,7 @@
  * WebSocket, for all of its answers: `thread.ts` follows those. A project's page has one stream for its chat and all of its
  * threads, which `project.ts` follows.
  */
+import { clear, isAnswered, takeOver } from './life'
 import { newsOf } from './news'
 import type { News } from './news'
 import { Project } from './project'
@@ -18,9 +19,12 @@ const PATH = /\/(retry_)?completion$/
 const MOST_THREADS = 6
 let last = 0
 const readers = new Map<number, ReadableStreamDefaultReader<Uint8Array>>()
+const life = new AbortController()
+const { signal } = life
 /** The last things that were told, and when, for `busyCritters()`. */
 const told: string[] = []
 const tell = (news: News): void => {
+  if (signal.aborted) return
   const more = 'name' in news ? news.name : 'how' in news ? news.how : 'what' in news ? news.what : 'to' in news ? 'to' : ''
   told.push(`${Math.round(performance.now() / 1000)}s ${news.isBeside ? 'beside ' : ''}${news.k} ${more}`.trim())
   if (told.length > 60) told.shift()
@@ -96,7 +100,8 @@ const projectAt = ({ pathname }: URL): Project => {
   if (known !== undefined) return known
   const project = new Project(++last, ++last, tell, threadHere)
   projects.set(pathname, project)
-  setInterval(() => project.look(), 500)
+  const looking = setInterval(() => project.look(), 500)
+  signal.addEventListener('abort', () => clearInterval(looking))
 
   return project
 }
@@ -196,9 +201,23 @@ const follow = async (id: number, url: URL, copy: Response, isKnown: boolean): P
   if (isStarted) tell({ k: 'end', id, how })
 }
 
-window.fetch = new Proxy(window.fetch, {
+type Page = Window & typeof globalThis
+/** Puts ours in the place of something of the page's, until this file leaves. */
+const replace = <K extends 'fetch' | 'WebSocket' | 'EventSource' | 'Worker' | 'SharedWorker'>(key: K, wrap: (theirs: Page[K]) => Page[K]): void => {
+  const theirs: Page[K] = window[key]
+  if (typeof theirs !== 'function') return
+  const ours = wrap(theirs)
+  window[key] = ours
+  signal.addEventListener('abort', () => {
+    // Where the page has wrapped it since, ours stays inside that and only passes things on.
+    if (window[key] === ours) window[key] = theirs
+  })
+}
+
+replace('fetch', theirs => new Proxy(theirs, {
   apply(fetch, self, args: Parameters<typeof window.fetch>) {
     const asked: Promise<Response> = Reflect.apply(fetch, self, args)
+    if (signal.aborted) return asked
     try {
       const [input, init] = args
       const url = urlOf(input)
@@ -210,6 +229,7 @@ window.fetch = new Proxy(window.fetch, {
 
       return asked.then(
         response => {
+          if (signal.aborted) return response
           try {
             if (response.headers.get('content-type')?.includes('event-stream') === true) void follow(id, url, response.clone(), isKnown)
             else if (isKnown) tell({ k: 'end', id, how: response.status === 429 ? 'limit' : response.ok ? 'done' : 'error' })
@@ -227,7 +247,7 @@ window.fetch = new Proxy(window.fetch, {
       return asked
     }
   },
-})
+}))
 
 /** What comes in on a connection that stays open, one message at a time. */
 const listen = (how: string, source: EventTarget, address: unknown): void => {
@@ -253,30 +273,30 @@ const listen = (how: string, source: EventTarget, address: unknown): void => {
     }
   }
   // Events that the server gives a name only go to those who ask for it.
-  for (const name of ['message', 'client_event', 'event', 'ephemeral_event']) source.addEventListener(name, hear)
-  source.addEventListener('open', () => thread?.open())
-  for (const name of ['close', 'error']) source.addEventListener(name, () => thread?.close())
+  for (const name of ['message', 'client_event', 'event', 'ephemeral_event']) source.addEventListener(name, hear, { signal })
+  source.addEventListener('open', () => thread?.open(), { signal })
+  for (const name of ['close', 'error']) source.addEventListener(name, () => thread?.close(), { signal })
 }
 const watch = <T extends typeof WebSocket | typeof EventSource>(how: string, Kind: T): T =>
   new Proxy(Kind, {
     construct(kind, args, as) {
       const made: EventTarget = Reflect.construct(kind, args, as)
       try {
-        listen(how, made, args[0])
+        if (!signal.aborted) listen(how, made, args[0])
       } catch {
         // The page has what it asked for.
       }
       return made
     },
   })
-if (typeof window.WebSocket === 'function') window.WebSocket = watch('socket', window.WebSocket)
-if (typeof window.EventSource === 'function') window.EventSource = watch('events', window.EventSource)
+replace('WebSocket', theirs => watch('socket', theirs))
+replace('EventSource', theirs => watch('events', theirs))
 
 // While a copy is still being read, the request can't close. So it is let go of once the page has stopped.
 window.addEventListener('message', ({ source, data }) => {
   if (source !== window || data?.from !== `${FROM}-back` || !Array.isArray(data.letGo)) return
   for (const id of data.letGo) void readers.get(id)?.cancel().catch(() => undefined)
-})
+}, { signal })
 
 /** A connection that a worker keeps is out of reach here, so the report has to say that there is one. */
 const watchWorker = <T extends typeof Worker | typeof SharedWorker>(how: string, Kind: T): T =>
@@ -288,16 +308,33 @@ const watchWorker = <T extends typeof Worker | typeof SharedWorker>(how: string,
       return made
     },
   })
-if (typeof window.Worker === 'function') window.Worker = watchWorker('worker', window.Worker)
-if (typeof window.SharedWorker === 'function') window.SharedWorker = watchWorker('shared worker', window.SharedWorker)
+replace('Worker', theirs => watchWorker('worker', theirs))
+replace('SharedWorker', theirs => watchWorker('shared worker', theirs))
 
 /** For whoever wants to say what he misses: `copy(busyCritters())` in the browser's console. It has kinds and numbers, and no words of any chat. */
-Object.defineProperty(window, 'busyCritters', {
-  value: () => {
-    const hosts = [...document.querySelectorAll<HTMLElement>('busy-critters')].filter(({ style }) => style.display !== 'none')
-    const input = [...document.querySelectorAll('[contenteditable="true"], textarea')].at(-1)
-    const buttons = [...(input?.closest('form, fieldset') ?? input?.parentElement?.parentElement?.parentElement?.parentElement)?.querySelectorAll('button') ?? []]
+const report = (): string => {
+  const hosts = [...document.querySelectorAll<HTMLElement>('busy-critters')].filter(({ style }) => style.display !== 'none')
+  const input = [...document.querySelectorAll('[contenteditable="true"], textarea')].at(-1)
+  const buttons = [...(input?.closest('form, fieldset') ?? input?.parentElement?.parentElement?.parentElement?.parentElement)?.querySelectorAll('button') ?? []]
 
-    return JSON.stringify({ page: plain(location.pathname), thread: threadHere() !== undefined, critters: hosts.map(({ dataset: { act, stop } }) => [act, stop]), mains: [...document.querySelectorAll('main')].map(one => one.contains(input ?? null)), marked: document.querySelectorAll('[data-is-streaming]').length, buttons: buttons.map(one => [one.getAttribute('aria-label'), one.dataset.testid]), told, seen: Object.fromEntries(seen) }, null, 1)
-  },
-})
+  return JSON.stringify({ page: plain(location.pathname), thread: threadHere() !== undefined, critters: hosts.map(({ dataset: { act, stop } }) => [act, stop]), mains: [...document.querySelectorAll('main')].map(one => one.contains(input ?? null)), marked: document.querySelectorAll('[data-is-streaming]').length, buttons: buttons.map(one => [one.getAttribute('aria-label'), one.dataset.testid]), told, seen: Object.fromEntries(seen) }, null, 1)
+}
+
+/** Leaves the page as it was. */
+const leave = (): void => {
+  life.abort()
+  clearInterval(watching)
+  if (Object.getOwnPropertyDescriptor(window, 'busyCritters')?.value === report) Reflect.deleteProperty(window, 'busyCritters')
+  for (const reader of [...readers.values(), ...readings.map(one => one.reader)]) void reader.cancel().catch(() => undefined)
+}
+let wasThere = false
+const watching = setInterval(() => {
+  if (isAnswered()) wasThere = true
+  // Until the page is ready, nobody has come yet.
+  else if (wasThere) {
+    leave()
+    clear()
+  }
+}, 500)
+takeOver(leave, signal)
+Object.defineProperty(window, 'busyCritters', { value: report, configurable: true })

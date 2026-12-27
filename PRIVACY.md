@@ -18,7 +18,7 @@ The extension uses only these parts of it:
 
 It does not keep the text of your messages or of the replies, and does not pass it on. It also looks at the page to find the message box and the stop button, and at how much text there is on the page, to know when a reply is being written.
 
-The page's console has a command, `busyCritters()`, for reports of problems. It runs only if you type it, and shows kinds of events and labels of buttons. It sends nothing.
+The page's console has a command, `busyCritters()`, for reports of problems. It runs only if you type it, and shows kinds of events, names of tools and labels of buttons. It sends nothing.
 
 ## What it stores
 

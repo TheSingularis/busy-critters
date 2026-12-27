@@ -3,6 +3,7 @@ import { Brain } from './brain'
 import { become, DEFAULT } from './characters'
 import { Critter } from './critter'
 import type { Settings } from './critter'
+import { answer, clear } from './life'
 import type { News } from './news'
 import { draftIn, places, stopIn, writingWatch } from './page'
 
@@ -14,6 +15,19 @@ const settings: Settings = { on: true, size: 'medium', character: DEFAULT }
  */
 const [first, second] = [new Critter(settings), new Critter(settings)]
 let isSplit = false
+const life = new AbortController()
+const { signal } = life
+/** Whether the extension has been removed, switched off or replaced. Chromium lets this file go on then; Firefox stops it. */
+const isGone = (): boolean => {
+  if (!signal.aborted && chrome.runtime?.id === undefined) {
+    life.abort()
+    for (const one of [first, second]) {
+      one.hide()
+      one.host.remove()
+    }
+  }
+  return signal.aborted
+}
 const everything = new Brain(doing => { if (!isSplit) first.hear(doing) })
 const chat = new Brain(doing => { if (isSplit) first.hear(doing) })
 const beside = new Brain(doing => second.hear(doing))
@@ -25,8 +39,8 @@ window.addEventListener('message', ({ source, origin, data }) => {
   const news = data.news as News
   everything.hear(news)
   ;(news.isBeside === true ? beside : chat).hear(news)
-})
-window.addEventListener('pointermove', ({ clientX, clientY }) => [first, second].forEach(one => one.point(clientX, clientY)), { passive: true })
+}, { signal })
+window.addEventListener('pointermove', ({ clientX, clientY }) => [first, second].forEach(one => one.point(clientX, clientY)), { passive: true, signal })
 chrome.storage.onChanged.addListener(changes => {
   if (changes.on !== undefined) settings.on = changes.on.newValue !== false
   if (changes.size !== undefined) settings.size = String(changes.size.newValue)
@@ -57,9 +71,11 @@ const look = (): void => {
   if (letGo.length > 0) window.postMessage({ from: `${FROM}-back`, letGo }, location.origin)
 }
 
+clear()
+answer(signal)
 void chrome.storage.local.get(['on', 'size', 'character', 'arrival']).then(kept => {
   Object.assign(settings, kept)
   become(settings.character)
-  setInterval(look, 400)
-  setInterval(() => [first, second].forEach(one => one.place()), 50)
+  const looking = setInterval(() => (isGone() ? clearInterval(looking) : look()), 400)
+  const placing = setInterval(() => (isGone() ? clearInterval(placing) : [first, second].forEach(one => one.place())), 50)
 })

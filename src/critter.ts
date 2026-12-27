@@ -1,5 +1,6 @@
 /** One of them, on one message box. */
 import type { Doing } from 'upstream-types'
+import { HOST } from './life'
 import { Pet } from './pet'
 import { isShown } from './page'
 
@@ -9,7 +10,7 @@ const INSET = 12
 export type Settings = { on: boolean; size: string; character: unknown; arrival?: unknown }
 
 export class Critter {
-  readonly host = document.createElement('busy-critters')
+  readonly host = document.createElement(HOST)
   box: Element | undefined
   private pet: Pet | undefined
   private doing: Doing | undefined

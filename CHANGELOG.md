@@ -8,6 +8,9 @@
 - Messages to a subagent go by paper plane or by a call
 - New scenes: a command left running in the background, a conversation being compacted, and a lost connection
 - Many more tools have the right action. Before, most connectors showed a terminal, even when Claude wrote a message
+- With a thread open beside a project's chat, each message box has a critter of its own, which follows its own conversation
+- Your critter goes on while you type
+- When you remove, turn off or replace the extension, the critter now goes from open claude.ai tabs
 
 ## 0.2.0
 
