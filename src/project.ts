@@ -12,8 +12,8 @@ const CHAT = ''
 type Said = News extends infer One ? (One extends News ? Omit<One, 'id' | 'isBeside'> : never) : never
 /** `isAtIt` is there if the list itself says that it still runs. */
 type Tool = { id: string; name: string; isOver: boolean; isAtIt?: true }
-/** `past` has the tools that are over, as a list may go on naming them. */
-type Room = { isOn: boolean; tools: Map<string, string>; past: Set<string> }
+/** `by` has the sessions at work in it, and `past` the tools that are over, as a list may go on naming them. */
+type Room = { isOn: boolean; by: Set<string>; tools: Map<string, string>; past: Set<string> }
 
 const textOf = (...all: unknown[]): string | undefined => all.find((one): one is string => typeof one === 'string' && one !== '')
 /** For a tool that is told of in words, such as `Ran a command`: one of the same kind. The words themselves go no further. */
@@ -52,6 +52,8 @@ const SAME = 10_000
 /** How long the page may take to connect again, and then to be told who is working. */
 const COMES_BACK = 15_000
 const TOLD = 5000
+/** A thread that only thinks may have nothing told of it for long, not even after the page has connected again. */
+const FORGOTTEN = 600_000
 const WRITES = 3000
 
 export class Project {
@@ -63,14 +65,15 @@ export class Project {
   private letterAt = new Map<string, number>()
   private letters = 0
   private waiting: ReturnType<typeof setTimeout> | undefined
-  private unsure = new Set<string>()
+  /** Those that were at work when the connection was gone, and since when nothing was heard of them. */
+  private unsure = new Map<string, number>()
   private resting = new Map<string, ReturnType<typeof setTimeout>>()
 
   /** `where` is the thread that the page shows, if it shows one. The chat and that one are told of with a number each. */
   constructor(private id: number, private besideId: number, private send: (news: News) => void, private where: () => string | undefined, private now: () => number = Date.now) {}
 
   private room(root: string): Room {
-    const room = this.rooms.get(root) ?? { isOn: false, tools: new Map(), past: new Set() }
+    const room = this.rooms.get(root) ?? { isOn: false, by: new Set(), tools: new Map(), past: new Set() }
     this.rooms.set(root, room)
 
     return room
@@ -105,14 +108,18 @@ export class Project {
     isOn ? this.helpers.add(root) : this.helpers.delete(root)
     this.tell(CHAT, isOn ? { k: 'left', task: root, what: 'agent' } : { k: 'ended', task: root, how: 'completed' })
   }
-  private begin(root: string): void {
+  private begin(root: string, session: string): void {
     const room = this.room(root)
+    room.by.add(session)
     if (room.isOn) return
     room.isOn = true
     this.isSeen(root) ? this.tell(root, { k: 'start', isLong: true }) : this.help(root, true)
   }
-  private end(root: string, reason: unknown, isOld = false): void {
+  /** Without a session, all of them are over. */
+  private end(root: string, reason: unknown, isOld = false, session?: string): void {
     const room = this.room(root)
+    session === undefined ? room.by.clear() : room.by.delete(session)
+    if (room.by.size > 0) return
     ;[...room.tools.keys()].forEach(tool => this.finish(root, tool))
     if (!room.isOn) return
     room.isOn = false
@@ -153,10 +160,13 @@ export class Project {
     }, WRITES))
   }
 
-  /** Whoever isn't heard of again after the connection was gone has stopped meanwhile. */
+  /**
+   * Whoever isn't heard of again after the connection was gone has stopped meanwhile. For the chat and the open thread that
+   * shows at once, and if it is wrong, the page's stop button puts it right. Nothing does that for a helper, so it stays longer.
+   */
   open(): void {
     clearTimeout(this.waiting)
-    this.unsure = new Set([...this.rooms].filter(([, { isOn }]) => isOn).map(([root]) => root))
+    for (const [root, { isOn }] of this.rooms) if (isOn && !this.unsure.has(root)) this.unsure.set(root, this.now())
     this.waiting = setTimeout(() => this.giveUp(), TOLD)
   }
   close(): void {
@@ -165,8 +175,12 @@ export class Project {
     this.waiting = setTimeout(() => this.giveUp(), COMES_BACK)
   }
   private giveUp(): void {
-    this.unsure.forEach(root => this.end(root, undefined, true))
-    this.unsure.clear()
+    for (const [root, since] of this.unsure) {
+      if (!this.isSeen(root) && this.now() - since < FORGOTTEN) continue
+      this.unsure.delete(root)
+      this.end(root, undefined, true)
+    }
+    if (this.unsure.size > 0) this.waiting = setTimeout(() => this.giveUp(), COMES_BACK)
   }
 
   /** Whether it was a note of a project's at all. */
@@ -175,13 +189,14 @@ export class Project {
     this.look()
     if ('thread_root_id' in given && 'session_id' in given) {
       const root = textOf(given.thread_root_id) ?? CHAT
+      const session = String(given.session_id)
       this.unsure.delete(root)
-      if ('working' in given) given.working && given.clear !== true ? this.begin(root) : this.end(root, given.reason)
-      else if ('tools' in given) this.hearTools(root, toolsOf(given.tools))
+      if ('working' in given) given.working && given.clear !== true ? this.begin(root, session) : this.end(root, given.reason, false, session)
+      else if ('tools' in given) this.hearTools(root, session, toolsOf(given.tools))
       else if ('text' in given) {
-        this.begin(root)
+        this.begin(root, session)
         if (this.isSeen(root) && textOf(given.text) !== undefined) this.write(root)
-      } else if ('model_started_at' in given) this.begin(root)
+      } else if ('model_started_at' in given) this.begin(root, session)
 
       return true
     }
@@ -192,12 +207,12 @@ export class Project {
     return 'channel_id' in given && 'read_state' in given
   }
   /** Each list takes the place of the last one. */
-  private hearTools(root: string, listed: Tool[]): void {
+  private hearTools(root: string, session: string, listed: Tool[]): void {
     const { tools, past } = this.room(root)
     const before = [...tools]
     const isNew = ({ id, isOver }: Tool): boolean => !isOver && !tools.has(id) && !past.has(id)
     const added = listed.filter(isNew)
-    if (added.length > 0) this.begin(root)
+    if (added.length > 0) this.begin(root, session)
     for (const { id, name } of added) {
       tools.set(id, name)
       if (this.isSeen(root)) this.tell(root, { k: 'tool', tool: id, name })
@@ -216,7 +231,9 @@ export class Project {
    * Something was posted. Of a note about a message between threads, only which way it went is looked at, and whether it
    * was to or from another thread than the chat.
    */
-  private hearRow({ body, created_at: at, id, thread_root_id, author_agent_id: author }: any): void {
+  private hearRow({ body, created_at: at, id, thread_root_id, author_agent_id: author, thread_any_session_working: isWorking }: any): void {
+    // The first message of a thread says how the thread is.
+    if (isWorking === false && this.unsure.delete(String(id))) this.end(String(id), undefined, true)
     if (typeof body !== 'string' || !(this.now() - Date.parse(at) < PAST)) return
     const given = textOf(thread_root_id) ?? CHAT
     const root = given === id ? CHAT : given
