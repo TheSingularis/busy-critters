@@ -20,8 +20,10 @@ const go = async (query = '') => {
   await driver.get(`${browser.server.url.replace('new', 'phone')}${query}`)
   // The first page after a start takes an emulator a while.
   if (await until(place, Boolean, android ? 60_000 : 8000)) return
-  assert.fail(`He is not there. ${JSON.stringify(await run(`
-    return { url: location.href, state: document.readyState, seen: document.visibilityState, size: [innerWidth, innerHeight], tap: typeof busyCritters, box: document.querySelector('#box')?.getBoundingClientRect(), him: document.querySelector('busy-critters')?.outerHTML }`))}`)
+  const page = await run(`return {
+    url: location.href, state: document.readyState, size: [innerWidth, innerHeight], isTapped: typeof busyCritters === 'function',
+    box: document.querySelector('#box')?.getBoundingClientRect(), him: document.querySelector('busy-critters')?.outerHTML }`)
+  assert.fail(`He is not there. ${JSON.stringify({ page, extension: await browser.state() }, null, 2)}`)
 }
 before(async () => {
   browser = await open({
@@ -133,6 +135,8 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
   })
   if (android) for (const [query, how] of [['', 'lies over the page'], ['?resizes', 'makes the page smaller']]) test(`with the keyboard up he is on the message box, when it ${how}`, async () => {
     const isUp = () => /mInputShown=true/.test(adb('shell', 'dumpsys', 'input_method'))
+    const away = async () => { if (isUp()) adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); return until(isUp, now => !now, 15_000) }
+    await away()
     await go(query)
     // Also where a computer's keyboard seems to be connected, as with an emulator.
     adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1')
@@ -148,8 +152,7 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
     // He can be seen: above the keyboard, and not over the top of what is left of the page.
     const view = await run('const { offsetTop, height } = visualViewport; return { offsetTop, height }')
     assert.ok(seen.bottom <= view.offsetTop + view.height && seen.bottom > view.offsetTop, JSON.stringify([seen, view]))
-    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
-    assert.equal(await until(isUp, now => !now, 15_000), false)
+    assert.equal(await away(), false)
     await wait(1000)
     assert.ok(isOn(await until(place, isOn)))
   })

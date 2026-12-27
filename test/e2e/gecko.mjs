@@ -51,7 +51,24 @@ export const open = async ({ android, args = [], prefs = {} }) => {
       .setFirefoxService(new firefox.ServiceBuilder(android && 'geckodriver').addArguments('--allow-system-access')).build()
     try {
       const addon = await driver.installAddon(file, true)
-      return { server, driver, file, addon, close: () => close(driver) }
+      /** What Firefox itself thinks of the extension, for when it does nothing. */
+      const state = async () => {
+        await driver.setContext(firefox.Context.CHROME)
+        try {
+          return await driver.executeAsyncScript(`
+            const [id, done] = arguments
+            const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs')
+            AddonManager.getAddonByID(id).then(addon => {
+              const policy = WebExtensionPolicy.getByID(id)
+              done({
+                version: Services.appinfo.version, isActive: addon?.isActive, userDisabled: addon?.userDisabled, appDisabled: addon?.appDisabled,
+                isRunning: policy?.active, origins: policy?.allowedOrigins.patterns.map(({ pattern }) => pattern), scripts: policy?.contentScripts.length })
+            }, error => done(String(error)))`, addon)
+        } finally {
+          await driver.setContext(firefox.Context.CONTENT)
+        }
+      }
+      return { server, driver, file, addon, state, close: () => close(driver) }
     } catch (error) {
       await driver.quit()
       throw error

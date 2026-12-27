@@ -83,6 +83,8 @@ async function send(how) {
   }
 }
 </script>`
+/** Lifts the box above a keyboard that lies over the page, as such a page has to do itself. */
+const LIFTS = "visualViewport.addEventListener('resize', () => { document.querySelector('#box').style.bottom = 20 + Math.max(0, document.documentElement.clientHeight - visualViewport.height - visualViewport.offsetTop) + 'px' })"
 /**
  * The same on a phone: a message box from edge to edge, and behind it a page that counts the taps it gets. `resizes` says
  * whether the page gets smaller when the keyboard comes up, or the keyboard lies over it, as sites can choose on Android.
@@ -91,7 +93,7 @@ const phone = resizes => PAGE
   .replace('<title>', `<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=${resizes ? 'resizes-content' : 'resizes-visual'}"><title>`)
   .replace('left:100px;width:700px', 'left:8px;right:8px')
   .replace('<div id="box"', '<div id="under" style="position:fixed;inset:0" onclick="taps += 1"></div><div id="box"')
-  .replace('window.said = []', 'window.said = []; window.taps = 0')
+  .replace('window.said = []', 'window.said = []; window.taps = 0' + (resizes ? '' : `; ${LIFTS}`))
 const event = data => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`
 const block = content_block => event({ type: 'content_block_start', index: 0, content_block })
 const STEPS = [event({ type: 'message_start', message: {} }) + block({ type: 'thinking', thinking: '' }), block({ type: 'tool_use', id: 'a', name: 'web_search' }), block({ type: 'tool_result', tool_use_id: 'a' }) + block({ type: 'tool_use', id: 'b', name: 'create_file' }), block({ type: 'tool_result', tool_use_id: 'b' }) + block({ type: 'text', text: '' }) + event({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'PRIVATE' } }), event({ type: 'message_stop' })]
