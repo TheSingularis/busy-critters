@@ -18,7 +18,10 @@ const [WIDTH, HEIGHT, DENSITY] = [412, 780, 2.625]
 let browser, driver
 const go = async (query = '') => {
   await driver.get(`${browser.server.url.replace('new', 'phone')}${query}`)
-  assert.ok(await until(place, Boolean), 'he is there')
+  // The first page after a start takes an emulator a while.
+  if (await until(place, Boolean, android ? 60_000 : 8000)) return
+  assert.fail(`He is not there. ${JSON.stringify(await run(`
+    return { url: location.href, state: document.readyState, seen: document.visibilityState, size: [innerWidth, innerHeight], tap: typeof busyCritters, box: document.querySelector('#box')?.getBoundingClientRect(), him: document.querySelector('busy-critters')?.outerHTML }`))}`)
 }
 before(async () => {
   browser = await open({
