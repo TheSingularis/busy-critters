@@ -20,7 +20,7 @@ jobs:
   android:
     name: Firefox for Android (${{ matrix.firefox }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -53,4 +53,4 @@ jobs:
             # This image has root. geckodriver sees that and uses it, but then only half of its files come from the right user.
             adb root && adb wait-for-device
             adb install "$RUNNER_TEMP/firefox.apk"
-            npm run test:android
+            timeout -k 10 240 npm run test:android || { cat /tmp/diag; exit 1; }

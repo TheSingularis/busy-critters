@@ -22,10 +22,13 @@ const go = async (query = '') => {
   if (await until(place, Boolean, android ? 60_000 : 8000)) return
   // TEMPORARY
   if (android) {
-    console.log(adb('shell', 'logcat -d | grep -iE "gecko|extension|addon|critter" | tail -150'))
+    const { appendFileSync } = await import('node:fs')
+    const log = (...all) => appendFileSync('/tmp/diag', `${all.join(' ')}\n`)
+    log(adb('shell', 'logcat -d | grep -iE "gecko|extension|addon|critter" | tail -150'))
     await driver.installAddon(browser.file, true)
     await driver.get(browser.server.url.replace('new', 'phone'))
-    console.log('INSTALLED AGAIN', JSON.stringify(await until(place, Boolean, 15_000)))
+    log('INSTALLED AGAIN', JSON.stringify(await until(place, Boolean, 15_000)))
+    log('STATE', JSON.stringify(await browser.state()))
   }
   const page = await run(`return {
     url: location.href, state: document.readyState, size: [innerWidth, innerHeight], isTapped: typeof busyCritters === 'function',
