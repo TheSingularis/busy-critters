@@ -4,10 +4,12 @@
  * its own responses untouched.
  *
  * An ordinary chat streams one answer for each request. A thread of a project or of Claude Code has one stream, or one
- * WebSocket, for all of its answers: `thread.ts` follows those.
+ * WebSocket, for all of its answers: `thread.ts` follows those. A project's page has one stream for its chat and all of its
+ * threads, which `project.ts` follows.
  */
 import { newsOf } from './news'
 import type { News } from './news'
+import { Project } from './project'
 import { Thread } from './thread'
 
 const FROM = 'busy-critters'
@@ -34,15 +36,35 @@ const plain = (path: string): string => path.replace(/[^/]*\d[^/]*|[^/]{25,}/g, 
 const note = (how: string, url: URL, kind: string): void => {
   const key = `${how} ${url.hostname}${plain(url.pathname)}`
   const kinds = seen.get(key) ?? {}
-  if (seen.size < 40) seen.set(key, kinds)
+  if (seen.size < 80) seen.set(key, kinds)
   if (kind in kinds || Object.keys(kinds).length < 40) kinds[kind] = (kinds[kind] ?? 0) + 1
 }
-/** Names of kinds only, and none that looks like anything else. */
+/** Words that only ever say what kind of thing something is. */
+const KINDS = /^(type|subtype|event_type|kind|tool|tool_name|status|state|reason|direction)$/
+/** What something is made of: the names of its fields and what kind of value each has, but no value that anyone wrote. */
+const shapeOf = (value: unknown, key = '', isTool = false, depth = 0): string => {
+  if (Array.isArray(value)) return `[${value.slice(-2).map(one => shapeOf(one, key === 'tools' ? 'tool' : '', key === 'tools', depth + 1)).join()}]`
+  if (typeof value === 'string') {
+    if ((KINDS.test(key) || (isTool && key === 'name')) && /^[\w.:-]{1,60}$/.test(value)) return `'${value}'`
+    if (key === 'body' && value.startsWith('{')) {
+      try {
+        return `json${shapeOf(JSON.parse(value), '', false, depth + 1)}`
+      } catch {
+        // Only words after all.
+      }
+    }
+    return value === '' ? "''" : 'text'
+  }
+  if (typeof value !== 'object' || value === null) return typeof value === 'number' ? 'number' : String(value)
+  if (depth > 4) return '{…}'
+
+  return `{${Object.entries(value).slice(0, 40).map(([name, one]) => `${/^[a-z_]{1,40}$/i.test(name) ? name : ':id'}:${shapeOf(one, name, isTool, depth + 1)}`).join()}}`
+}
 const kindOf = (event: any): string => {
   const inner = event?.payload ?? event?.data ?? event?.event
-  const names = [event?.type ?? event?.event_type, event?.subtype, inner?.type, inner?.subtype].filter(name => typeof name === 'string')
+  const names = [event?.type ?? event?.event_type, event?.subtype, inner?.type, inner?.subtype].filter(name => typeof name === 'string' && /^[\w.:-]{1,60}$/.test(name))
 
-  return (names.length > 0 ? names.join(' ') : `{${Object.keys(event ?? {}).filter(key => /^[a-z_]+$/i.test(key)).slice(0, 6).join()}}`).replace(/[^\w {},.:-]/g, '').slice(0, 80)
+  return names.length > 0 ? names.join(' ') : shapeOf(event).slice(0, 700)
 }
 
 /** Each thread by its id, or else its address, so that it stays the same one when the page connects again. */
@@ -56,7 +78,21 @@ const threadAt = (url: URL): Thread => {
 
   return thread
 }
-type Reading = { reader: ReadableStreamDefaultReader<Uint8Array>; thread: Thread }
+/** The thread that a project's page shows, which its address names. */
+const threadHere = (): string | undefined => /\bcmsg_\w+/.exec(location.href)?.[0]
+const projects = new Map<string, Project>()
+const projectAt = ({ pathname }: URL): Project => {
+  const known = projects.get(pathname)
+  if (known !== undefined) return known
+  const project = new Project(++last, tell, threadHere)
+  projects.set(pathname, project)
+  setInterval(() => project.look(), 500)
+
+  return project
+}
+const CHANNEL = /\/channels\/[^/]+\/messages\/stream$/
+
+type Reading = { reader: ReadableStreamDefaultReader<Uint8Array>; thread: Thread | Project }
 const threadReaders = new Map<string, Reading>()
 const readThread = (path: string, reading: Reading): void => {
   void threadReaders.get(path)?.reader.cancel().catch(() => undefined)
@@ -77,8 +113,9 @@ const follow = async (id: number, url: URL, copy: Response, isKnown: boolean): P
   const decoder = new TextDecoder()
   let rest = ''
   let isStarted = isKnown
-  let thread: Thread | undefined
+  let thread: Thread | Project | undefined
   let how: Extract<News, { k: 'end' }>['how'] = 'cut'
+  let name = ''
   try {
     for (;;) {
       const { done, value } = await reader.read()
@@ -86,6 +123,7 @@ const follow = async (id: number, url: URL, copy: Response, isKnown: boolean): P
       const lines = (rest + decoder.decode(value, { stream: true })).split(/\r\n|\n|\r/)
       rest = lines.pop() ?? ''
       for (const line of lines) {
+        if (line.startsWith('event:')) name = `${line.slice(6).trim().slice(0, 40)} `
         if (!line.startsWith('data:')) continue
         // Words of the answer make up nearly all of it, and don't matter here.
         if (thread === undefined && line.includes('"content_block_delta"')) continue
@@ -95,7 +133,18 @@ const follow = async (id: number, url: URL, copy: Response, isKnown: boolean): P
         } catch {
           continue
         }
-        note('stream', url, kindOf(event))
+        note('stream', url, name + kindOf(event))
+        if (CHANNEL.test(url.pathname)) {
+          const project = projectAt(url)
+          if (thread === undefined) {
+            thread = project
+            project.open()
+            readers.delete(id)
+            readThread(url.pathname, { reader, thread })
+          }
+          project.hear(event)
+          continue
+        }
         if (!isStarted && threadAt(url).hear(event)) {
           if (thread !== undefined) continue
           thread = threadAt(url)
@@ -142,6 +191,7 @@ window.fetch = new Proxy(window.fetch, {
       return asked.then(
         response => {
           try {
+            note(`fetch ${method}`, url, (response.headers.get('content-type') ?? 'nothing').split(';')[0]!)
             if (response.headers.get('content-type')?.includes('event-stream') === true) void follow(id, url, response.clone(), isKnown)
             else if (isKnown) tell({ k: 'end', id, how: response.status === 429 ? 'limit' : response.ok ? 'done' : 'error' })
           } catch {
@@ -209,6 +259,19 @@ window.addEventListener('message', ({ source, data }) => {
   for (const id of data.letGo) void readers.get(id)?.cancel().catch(() => undefined)
 })
 
+/** A connection that a worker keeps is out of reach here, so the report has to say that there is one. */
+const watchWorker = <T extends typeof Worker | typeof SharedWorker>(how: string, Kind: T): T =>
+  new Proxy(Kind, {
+    construct(kind, args, as) {
+      const made: object = Reflect.construct(kind, args, as)
+      const url = urlOf(args[0])
+      if (url !== undefined) note(how, url, 'made')
+      return made
+    },
+  })
+if (typeof window.Worker === 'function') window.Worker = watchWorker('worker', window.Worker)
+if (typeof window.SharedWorker === 'function') window.SharedWorker = watchWorker('shared worker', window.SharedWorker)
+
 /** For whoever wants to say what he misses: `copy(busyCritters())` in the browser's console. It has kinds and numbers, and no words of any chat. */
 Object.defineProperty(window, 'busyCritters', {
   value: () => {
@@ -216,6 +279,6 @@ Object.defineProperty(window, 'busyCritters', {
     const input = [...document.querySelectorAll('[contenteditable="true"], textarea')].at(-1)
     const buttons = [...(input?.closest('form, fieldset') ?? input?.parentElement?.parentElement?.parentElement?.parentElement)?.querySelectorAll('button') ?? []]
 
-    return JSON.stringify({ page: plain(location.pathname), act: host?.dataset.act, stop: host?.dataset.stop, buttons: buttons.map(one => [one.getAttribute('aria-label'), one.dataset.testid]), seen: Object.fromEntries(seen) }, null, 1)
+    return JSON.stringify({ page: plain(location.pathname), thread: threadHere() !== undefined, act: host?.dataset.act, stop: host?.dataset.stop, mains: [...document.querySelectorAll('main')].map(one => one.contains(input ?? null)), marked: document.querySelectorAll('[data-is-streaming]').length, buttons: buttons.map(one => [one.getAttribute('aria-label'), one.dataset.testid]), seen: Object.fromEntries(seen) }, null, 1)
   },
 })

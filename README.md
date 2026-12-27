@@ -23,7 +23,7 @@
 | Writes a file or an artifact | Changes a line of code |
 | Reads or searches | Follows a highlighted line |
 | Uses the web | Loads a page |
-| Uses subagents | Gets a small helper for each one |
+| Uses subagents, or has project threads at work | Gets a small helper for each one |
 | Messages a subagent | Sends a paper plane, or calls |
 | Messages another thread, or starts one | Hands over a letter through the screen |
 | Hears from another thread | Takes a letter from the screen and reads it |
@@ -129,6 +129,7 @@ This repository is a layer on busy-clawd, not a copy of it. The build gets busy-
 | `src/skin.ts`, `src/wardrobe.ts` | Take the place of the `pixels` and `wardrobe` modules of busy-clawd |
 | `src/tap.ts` | Reads a copy of the reply streams and WebSockets in the page |
 | `src/thread.ts` | Follows the messages of a project thread or a Claude Code session |
+| `src/project.ts` | Follows the chat and the threads of a project page |
 | `src/acts.ts` | Says which action goes with each tool |
 | `src/brain.ts` | Changes events into actions |
 | `src/pet.ts` | Draws on a canvas and keeps time |
@@ -165,7 +166,7 @@ If a patch does not apply:
 ### If claude.ai changes
 
 - **The critter does not appear:** correct `PAGE.input` in `src/content.ts`.
-- **It appears but does not react:** correct `PATH` in `src/tap.ts`, or `src/thread.ts` for threads. Until then it follows the stop button and the text that grows on the page.
+- **It appears but does not react:** correct `PATH` in `src/tap.ts`, `src/project.ts` for projects, or `src/thread.ts` for Claude Code. Until then it follows the stop button and the text that grows on the page.
 - **It does the wrong thing for a tool:** correct `src/acts.ts`.
 
 To see what the page receives:
@@ -175,7 +176,7 @@ To see what the page receives:
 3. Run `copy(busyCritters())`.
 4. Paste the result into an issue.
 
-The result contains connection addresses without ids, the kinds of events, and the labels of the buttons in the message box. It does not contain chat text. Read it before you share it.
+The result contains connection addresses without ids, the kinds of events and their field names, the names of tools and connectors, and the labels of the buttons in the message box. It does not contain chat text. Read it before you share it.
 
 ### Not included
 

@@ -82,7 +82,7 @@ export class Brain {
     this.isByPage = this.sawStop = false
     // The stop button may take a moment to go as well.
     this.changedAt = this.at
-    this.show(this.helpers.size > 0 && act === 'done' ? 'team' : act)
+    this.show(this.helpers.size > 0 && (act === 'done' || act === 'idle') ? 'team' : act)
   }
   private cutOff(id: number, how: Cut): void {
     this.cut = [...this.cut, { id, how }].slice(-KEPT)
@@ -162,7 +162,7 @@ export class Brain {
         const call = news.tool ?? news.task
         this.left.set(news.task, call)
         this.join(call, news.task)
-        if (!isAnswering) this.act = 'team'
+        if (!isAnswering && !this.isByPage) this.act = 'team'
       } else {
         this.left.set(news.task, undefined)
         this.shell = 'running'

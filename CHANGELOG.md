@@ -3,6 +3,7 @@
 ## 0.3.0
 
 - Your critter now follows project chats, their threads and Claude Code on the web, not only ordinary chats
+- In a project's chat, a small helper joins in for each thread that is working
 - When Claude messages another thread, your critter hands over a letter, and it reads the letters that come back
 - Messages to a subagent go by paper plane or by a call
 - New scenes: a command left running in the background, a conversation being compacted, and a lost connection

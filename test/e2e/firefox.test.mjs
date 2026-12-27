@@ -54,7 +54,7 @@ describe('in Firefox', { timeout: 120_000 }, () => {
     assert.match(said, /web_search/)
     assert.doesNotMatch(said, /PRIVATE/)
   })
-  for (const how of ['stream', 'socket', 'events']) test(`he acts out a thread that comes by ${how}`, async () => {
+  for (const how of ['stream', 'socket', 'events', 'project']) test(`he acts out a thread that comes by ${how}`, async () => {
     await driver.executeScript(`acts.length = 0; void follow('${how}')`)
     const acts = await until(() => driver.executeScript('return acts'), now => now.includes('done'))
     assert.deepEqual(acts.filter(one => one !== 'think'), THREAD_ACTS)

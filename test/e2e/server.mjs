@@ -29,7 +29,7 @@ addEventListener('message', ({ data }) => said.push(JSON.stringify(data)))
 async function follow(how) {
   if (how === 'socket') return void (window.socket = new WebSocket('wss://' + location.host + '/v1/sessions/ws/session_abc1/subscribe'))
   if (how === 'events') return void (window.events = new EventSource('/v1/code/sessions/cse_abc2/events/stream'))
-  const reader = (await fetch('/v1/code/sessions/cse_abc3/events/stream')).body.getReader()
+  const reader = (await fetch(how === 'project' ? '/v1/code/channels/chan_abc4/messages/stream' : '/v1/code/sessions/cse_abc3/events/stream')).body.getReader()
   while (!(await reader.read()).done);
 }
 /** A chat whose words come in some way that nobody knows, under a stop button with a name in another language. */
@@ -82,6 +82,16 @@ const asked = message('system', { subtype: 'status', status: 'requesting' })
 const does = (id, name) => message('assistant', { message: { content: [{ type: 'tool_use', id, name, input: { text: 'PRIVATE' } }] } })
 const did = id => message('user', { message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'PRIVATE' }] } })
 const THREAD = [[asked], [does('a', 'Bash')], [did('a'), does('b', 'mcp__hearthbot__message_thread')], [did('b'), message('user', { message: { content: '<relay from="coordinator">PRIVATE</relay>' } })], [does('c', 'Read')], [did('c'), message('assistant', { message: { content: [{ type: 'text', text: 'PRIVATE' }] } })], [message('result', { subtype: 'success', is_error: false })]]
+/** A project's stream: its chat works, and so does one of its threads. */
+const of = (thread_root_id, more) => ({ session_id: 'cse_abc', thread_root_id, at: new Date().toISOString(), ...more })
+const PROJECT = [
+  [of(null, { working: true, turn_started_at: 'x' })],
+  [of(null, { tools: [{ tool_use_id: 'a', name: 'Bash', title: 'PRIVATE' }] }), of('cmsg_abc', { working: true })],
+  [of(null, { tools: [{ tool_use_id: 'b', name: 'mcp__hearthbot__message_thread' }] })],
+  [of(null, { tools: [{ tool_use_id: 'c', name: 'Read' }] })],
+  [of(null, { tools: [] }), of(null, { text: 'PRIVATE', tool_use_id: 'd' })],
+  [of('cmsg_abc', { working: false }), of(null, { working: false, reason: 'done' })],
+]
 export const THREAD_ACTS = ['ponder', 'command', 'reply', 'read', 'reply', 'done']
 const each = async (all, write) => {
   for (const step of all) {
@@ -97,7 +107,7 @@ export const serve = async () => {
   const server = createServer({ key: readFileSync(join(dir, 'key')), cert: readFileSync(join(dir, 'cert')) }, async (request, response) => {
     if (request.url.startsWith('/v1/')) {
       response.setHeader('content-type', 'text/event-stream')
-      return each(THREAD, one => response.write(`event: client_event\ndata: ${JSON.stringify(one)}\n\n`))
+      return each(request.url.includes('/channels/') ? PROJECT : THREAD, one => response.write(`event: client_event\ndata: ${JSON.stringify(one)}\n\n`))
     }
     if (!request.url.includes('/completion')) {
       response.setHeader('content-type', 'text/html')

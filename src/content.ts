@@ -68,7 +68,8 @@ let grewAt = Number.NEGATIVE_INFINITY
 /** Whether an answer is being written. Where the page doesn't say, by how much text there is: its length is all that is looked at. */
 const isWriting = (box: Element | undefined, now: number): boolean => {
   if (document.querySelector(PAGE.writing) !== null) return true
-  const page = document.querySelector('main') ?? document.body
+  // All of it, since not every page of the site keeps its chat in the `main` part.
+  const page = document.body
   const length = (page.textContent?.length ?? 0) - (box !== undefined && page.contains(box) ? (box.textContent?.length ?? 0) : 0)
   growing = length - long >= LETTERS ? growing + 1 : 0
   long = length

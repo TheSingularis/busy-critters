@@ -100,12 +100,12 @@ describe('in Chromium', { timeout: 120_000 }, () => {
     await page.evaluate(() => { void send('limit') })
     assert.equal(await until(act, now => now === 'spent'), 'spent')
   })
-  for (const how of ['stream', 'socket', 'events']) test(`he acts out a thread that comes by ${how}, and its letters`, async () => {
+  for (const how of ['stream', 'socket', 'events', 'project']) test(`he acts out a thread that comes by ${how}, and its letters`, async () => {
     await page.evaluate(how => { said.length = acts.length = 0; void follow(how) }, how)
     const acts = await until(() => page.evaluate(() => window.acts), now => now.includes('done'))
     assert.deepEqual(acts.filter(one => one !== 'think'), THREAD_ACTS)
     const said = await page.evaluate(() => window.said.join())
-    assert.match(said, /"k":"letter"/)
+    assert.match(said, how === 'project' ? /"k":"left".*"task":"cmsg_abc"/ : /"k":"letter"/)
     assert.doesNotMatch(said, /PRIVATE/)
   })
   test('he goes by the page when nothing else tells: a square on a button, and words that grow', async () => {
@@ -116,6 +116,7 @@ describe('in Chromium', { timeout: 120_000 }, () => {
   test('the report has kinds and numbers, and nothing else', async () => {
     const report = await page.evaluate(() => busyCritters())
     assert.match(report, /socket claude\.ai\/v1\/sessions\/ws\/:id\/subscribe/)
+    assert.match(report, /tools:\[\{tool_use_id:text,name:'Read'/)
     assert.doesNotMatch(report, /PRIVATE|abc/)
   })
   test('only he can be clicked, not the page around him', async () => {

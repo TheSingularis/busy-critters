@@ -1,0 +1,103 @@
+/** Notes as a project's page gets them, by the names of the fields in a report of the real one. */
+import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+import { Brain, Project, toolsOf } from '../../dist-dev/testing.mjs'
+
+const NOW = Date.parse('2026-12-27T21:00:00Z')
+const play = here => {
+  const told = []
+  const page = { here, now: NOW }
+  const project = new Project(1, news => { told.push(news); brain.hear(news) }, () => page.here, () => page.now)
+  const brain = new Brain(() => undefined, () => 0)
+  return { project, page, brain, told, kinds: () => told.map(({ k }) => k), hear: (...all) => all.forEach(one => assert.ok(project.hear(one))) }
+}
+const of = (root, more) => ({ session_id: 'cse_x', thread_root_id: root, at: 'x', ...more })
+const starts = root => of(root, { working: true, turn_started_at: 'x' })
+const stops = (root, more) => of(root, { working: false, ...more })
+const uses = (root, ...tools) => of(root, { tools })
+const use = (id, name, more) => ({ tool_use_id: id, name, ...more })
+const row = (body, more) => ({ attached_outputs: [], attachments: [], id: 'cmsg_9', created_at: '2026-12-27T20:59:58Z', body: JSON.stringify(body), ...more })
+
+describe('a project', () => {
+  test('its chat, from start to end', () => {
+    const { told, kinds, hear } = play()
+    hear(starts(null), uses(null, use('a', 'Bash')), uses(null), of(null, { text: 'PRIVATE', tool_use_id: 'b' }), stops(null))
+    assert.deepEqual(kinds(), ['start', 'tool', 'result', 'text', 'end'])
+    assert.equal(told.at(-1).how, 'done')
+    assert.doesNotMatch(JSON.stringify(told), /PRIVATE/)
+  })
+  test('tools in any likely form', () => {
+    const one = [{ id: 'a', name: 'Bash', isOver: false }]
+    assert.deepEqual(toolsOf([{ id: 'a', tool_name: 'Bash' }]), one)
+    assert.deepEqual(toolsOf({ a: 'Bash' }), one)
+    assert.deepEqual(toolsOf({ a: { name: 'Bash', ended_at: null } }), one)
+    assert.deepEqual(toolsOf(['Bash', 'Bash']).map(({ id }) => id), ['Bash 1', 'Bash 2'])
+    assert.deepEqual([{ done: true }, { status: 'completed' }, { ended_at: 'x' }].map(more => toolsOf([use('a', 'Bash', more)])[0].isOver), [true, true, true])
+    assert.deepEqual([toolsOf(3), toolsOf(null), toolsOf([{ x: 1 }])], [[], [], []])
+  })
+  test('a list that keeps what is over', () => {
+    const { brain, hear } = play()
+    hear(starts(null), uses(null, use('a', 'Read')), uses(null, use('a', 'Read'), use('b', 'mcp__hearthbot__message_thread')))
+    assert.deepEqual([brain.now().act, brain.now().mail], ['reply', undefined])
+    hear(uses(null, use('a', 'Read'), use('b', 'mcp__hearthbot__message_thread'), use('c', 'WebSearch')))
+    assert.deepEqual([brain.now().act, brain.now().mail], ['web', [{ id: 1, way: 'out' }]])
+  })
+  test('each thread at work is a helper in the chat', () => {
+    const { brain, hear } = play()
+    hear(starts('cmsg_1'), starts('cmsg_2'), uses('cmsg_1', use('a', 'Bash')))
+    assert.deepEqual([brain.now().act, brain.now().helpers], ['team', [0, 1]])
+    hear(stops('cmsg_1'))
+    assert.deepEqual(brain.now().helpers, [1])
+    hear(starts(null), stops(null))
+    assert.deepEqual([brain.now().act, brain.now().helpers], ['team', [1]])
+    hear(stops('cmsg_2'))
+    assert.deepEqual([brain.now().act, brain.now().helpers], ['idle', []])
+  })
+  test('in a thread only that one counts', () => {
+    const { told, kinds, hear } = play('cmsg_1')
+    hear(starts(null), starts('cmsg_2'), uses('cmsg_2', use('a', 'Bash')))
+    assert.deepEqual(told, [])
+    hear(starts('cmsg_1'), uses('cmsg_1', use('b', 'Read')))
+    assert.deepEqual(kinds(), ['start', 'tool'])
+  })
+  test('from one thread to another', () => {
+    const { project, page, brain, hear } = play('cmsg_1')
+    hear(starts('cmsg_1'), starts('cmsg_2'), uses('cmsg_2', use('a', 'WebSearch')))
+    page.here = 'cmsg_2'
+    project.look()
+    assert.deepEqual([brain.now().act, brain.now().helpers], ['web', []])
+    page.here = undefined
+    project.look()
+    assert.deepEqual([brain.now().act, brain.now().helpers.length], ['team', 2])
+  })
+  test('letters, told of once', () => {
+    const { page, brain, hear } = play()
+    hear(starts('cmsg_1'), starts(null), uses(null, use('a', 'mcp__hearthbot__message_thread')), uses(null), row({ kind: 'activity', tool: 'send_message', direction: 'sent' }))
+    hear(uses('cmsg_1', use('b', 'mcp__hearthbot__message_coordinator')), uses('cmsg_1'), row({ kind: 'activity', tool: 'send_message', direction: 'received', content: 'PRIVATE' }))
+    assert.deepEqual(brain.now().mail.map(({ way }) => way), ['out', 'in'])
+    page.now += 20_000
+    hear(row({ kind: 'activity', tool: 'send_message', direction: 'received' }, { created_at: '2026-12-27T21:00:19Z' }))
+    assert.equal(brain.now().mail.length, 3)
+  })
+  test('rows from before, from elsewhere, or that only say something are no letters', () => {
+    const { told, hear } = play()
+    const letter = { kind: 'activity', tool: 'send_message', direction: 'received' }
+    hear(row(letter, { created_at: '2026-12-27T20:00:00Z' }), row(letter, { thread_id: 'cmsg_1' }), row({ kind: 'thread_started' }), { ...row({}), body: '{oops' }, { ...row({}), body: 'Hello' })
+    assert.deepEqual(told, [])
+  })
+  test('whoever is not heard of again after the connection was gone has stopped', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const { project, brain, hear } = play()
+    hear(starts(null), starts('cmsg_1'))
+    project.close()
+    t.mock.timers.tick(10_000)
+    project.open()
+    hear(starts('cmsg_1'))
+    t.mock.timers.tick(5000)
+    assert.deepEqual([brain.now().act, brain.now().helpers], ['team', [0]])
+  })
+  test('anything else is not one', () => {
+    const { project } = play()
+    assert.deepEqual([null, 1, {}, { etag: 'x' }, { type: 'message_start' }].map(one => project.hear(one)), Array(5).fill(false))
+  })
+})
