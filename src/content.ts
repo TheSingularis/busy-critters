@@ -39,7 +39,10 @@ window.addEventListener('message', ({ source, origin, data }) => {
   everything.hear(news)
   ;(news.isBeside === true ? beside : chat).hear(news)
 }, { signal })
-window.addEventListener('pointermove', ({ clientX, clientY }) => [first, second].forEach(one => one.point(clientX, clientY)), { passive: true, signal })
+const isFinger = ({ pointerType }: PointerEvent): boolean => pointerType === 'touch'
+window.addEventListener('pointermove', event => { if (!isFinger(event)) [first, second].forEach(one => one.point(event.clientX, event.clientY)) }, { passive: true, signal })
+window.addEventListener('pointerdown', event => { if (isFinger(event)) [first, second].forEach(one => one.touch(event)) }, { capture: true, signal })
+for (const over of ['pointerup', 'pointercancel'] as const) window.addEventListener(over, event => { if (isFinger(event)) [first, second].forEach(one => one.lift()) }, { capture: true, signal })
 chrome.storage.onChanged.addListener(changes => {
   if (changes.on !== undefined) settings.on = changes.on.newValue !== false
   if (changes.size !== undefined) settings.size = String(changes.size.newValue)

@@ -1,0 +1,58 @@
+# The extension in the real Firefox for Android, on an emulator. That is slow, so it doesn't run on every change: only once a
+# week, by hand, and for a pull request that changes these tests. The CI workflow has the same tests at the size of a phone.
+name: Android
+
+on:
+  schedule:
+    - cron: '43 9 * * 3'
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/android.yml, test/e2e/android.test.mjs, test/e2e/gecko.mjs]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Firefox for Android (${{ matrix.firefox }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The first is the lowest that the extension says it works with, in scripts/targets.mjs.
+        firefox: ['142.0', latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - name: Get Firefox
+        run: |
+          version="${{ matrix.firefox }}"
+          [ "$version" != latest ] || version="$(curl -sSf https://product-details.mozilla.org/1.0/mobile_versions.json | jq -r .version)"
+          echo "Firefox for Android $version"
+          curl -sSfLo "$RUNNER_TEMP/firefox.apk" "https://archive.mozilla.org/pub/fenix/releases/$version/android/fenix-$version-android-x86_64/fenix-$version.multi.android-x86_64.apk"
+      - name: Let the emulator use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            # This image has root. geckodriver sees that and uses it, but then only half of its files come from the right user.
+            adb root && adb wait-for-device
+            adb install "$RUNNER_TEMP/firefox.apk"
+            # Or a window that says that some other app is slow gets the taps.
+            adb shell settings put global hide_error_dialogs 1
+            npm run test:android

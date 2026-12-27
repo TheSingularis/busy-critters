@@ -4,6 +4,8 @@
 
 - A helper stays for as long as its thread works, also while the thread only thinks
 - Helpers are there when you open or reload a project whose threads are already working
+- On a touchscreen, your critter now answers a tap. Before, the tap went to the page behind it
+- On a phone, the settings use the width of the screen, and have larger controls
 
 ## 0.3.0
 
