@@ -8,7 +8,7 @@ import firefox from 'selenium-webdriver/firefox.js'
 import { zip } from '../../scripts/files.mjs'
 import { ROOT } from '../../scripts/lib.mjs'
 import { TARGETS } from '../../scripts/targets.mjs'
-import { serve } from './server.mjs'
+import { serve, wait } from './server.mjs'
 
 /** Firefox gives each extension an address made at random, unless it finds one here. */
 const UUID = 'b5d1c0de-0000-4000-8000-000000000001'
@@ -55,7 +55,7 @@ export const open = async ({ android, args = [], prefs = {} }) => {
       const state = async () => {
         await driver.setContext(firefox.Context.CHROME)
         try {
-          return await driver.executeAsyncScript(`
+          return await Promise.race([wait(10_000).then(() => 'no answer'), driver.executeAsyncScript(`
             const [id, done] = arguments
             const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs')
             AddonManager.getAddonByID(id).then(addon => {
@@ -63,7 +63,7 @@ export const open = async ({ android, args = [], prefs = {} }) => {
               done({
                 version: Services.appinfo.version, isActive: addon?.isActive, userDisabled: addon?.userDisabled, appDisabled: addon?.appDisabled,
                 isRunning: policy?.active, origins: policy?.allowedOrigins.patterns.map(({ pattern }) => pattern), scripts: policy?.contentScripts.length })
-            }, error => done(String(error)))`, addon)
+            }, error => done(String(error)))`, addon)])
         } finally {
           await driver.setContext(firefox.Context.CONTENT)
         }

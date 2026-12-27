@@ -20,6 +20,13 @@ const go = async (query = '') => {
   await driver.get(`${browser.server.url.replace('new', 'phone')}${query}`)
   // The first page after a start takes an emulator a while.
   if (await until(place, Boolean, android ? 60_000 : 8000)) return
+  // TEMPORARY
+  if (android) {
+    console.log(adb('shell', 'logcat -d | grep -iE "gecko|extension|addon|critter" | tail -150'))
+    await driver.installAddon(browser.file, true)
+    await driver.get(browser.server.url.replace('new', 'phone'))
+    console.log('INSTALLED AGAIN', JSON.stringify(await until(place, Boolean, 15_000)))
+  }
   const page = await run(`return {
     url: location.href, state: document.readyState, size: [innerWidth, innerHeight], isTapped: typeof busyCritters === 'function',
     box: document.querySelector('#box')?.getBoundingClientRect(), him: document.querySelector('busy-critters')?.outerHTML }`)
