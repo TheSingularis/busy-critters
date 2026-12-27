@@ -2,6 +2,7 @@
 import { Brain } from './brain'
 import type { News } from './brain'
 import { become, DEFAULT } from './characters'
+import { answer, clear, HOST } from './life'
 import { Pet } from './pet'
 
 const FROM = 'busy-critters'
@@ -39,12 +40,14 @@ const boxOf = (input: Element): Element => {
 }
 
 const settings: { on: boolean; size: string; character: unknown; arrival?: unknown } = { on: true, size: 'medium', character: DEFAULT }
-const host = document.createElement('busy-critters')
+const host = document.createElement(HOST)
 host.style.cssText = 'all:initial;position:fixed;z-index:20;display:none;pointer-events:none'
 host.setAttribute('aria-hidden', 'true')
 host.dataset.act = 'idle'
 let pet: Pet | undefined
 let box: Element | undefined
+const life = new AbortController()
+const { signal } = life
 
 const brain = new Brain(doing => {
   host.dataset.act = doing.act
@@ -54,6 +57,15 @@ const brain = new Brain(doing => {
 const hide = (): void => {
   host.style.display = 'none'
   pet?.stop()
+}
+/** Whether the extension has been removed, switched off or replaced. Chromium lets this file go on then; Firefox stops it. */
+const isGone = (): boolean => {
+  if (!signal.aborted && chrome.runtime?.id === undefined) {
+    life.abort()
+    hide()
+    host.remove()
+  }
+  return signal.aborted
 }
 /** Follows the message box as it grows, moves, goes and comes back. */
 const place = (): void => {
@@ -79,11 +91,11 @@ const place = (): void => {
 
 window.addEventListener('message', ({ source, origin, data }) => {
   if (source === window && origin === location.origin && data?.from === FROM && typeof data.news?.k === 'string') brain.hear(data.news as News)
-})
+}, { signal })
 // Only what is really drawn of him can be clicked. The page under the rest of his picture stays in reach.
 window.addEventListener('pointermove', event => {
   if (pet !== undefined && host.style.display === 'block') host.style.pointerEvents = pet.isOver(event.clientX, event.clientY) ? 'auto' : 'none'
-}, { passive: true })
+}, { passive: true, signal })
 chrome.storage.onChanged.addListener(changes => {
   if (changes.on !== undefined) settings.on = changes.on.newValue !== false
   if (changes.size !== undefined) settings.size = String(changes.size.newValue)
@@ -93,14 +105,17 @@ chrome.storage.onChanged.addListener(changes => {
   }
 })
 
+clear()
+answer(signal)
 void chrome.storage.local.get(['on', 'size', 'character', 'arrival']).then(kept => {
   Object.assign(settings, kept)
   become(settings.character)
-  setInterval(() => {
+  const looking = setInterval(() => {
+    if (isGone()) return clearInterval(looking)
     const input = find(PAGE.input)
     box = input && boxOf(input)
     const letGo = brain.look(find(PAGE.stop) !== undefined, document.querySelector(PAGE.writing) !== null, performance.now())
     if (letGo.length > 0) window.postMessage({ from: `${FROM}-back`, letGo }, location.origin)
   }, 400)
-  setInterval(place, 50)
+  const placing = setInterval(() => (isGone() ? clearInterval(placing) : place()), 50)
 })
