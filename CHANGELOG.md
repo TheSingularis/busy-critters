@@ -6,6 +6,7 @@
 - In a project's chat, a small helper joins in for each thread that is working
 - When Claude messages another thread, your critter hands over a letter, and it reads the letters that come back
 - Messages to a subagent go by paper plane or by a call
+- A letter is always shown to the end, even when Claude goes straight on to something else
 - New scenes: a command left running in the background, a conversation being compacted, and a lost connection
 - Many more tools have the right action. Before, most connectors showed a terminal, even when Claude wrote a message
 - With a thread open beside a project's chat, each message box has a critter of its own, which follows its own conversation

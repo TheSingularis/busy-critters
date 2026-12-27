@@ -77,7 +77,7 @@ const kindOf = (event: any): string => {
 const noteOf = (event: any): string => {
   const root = event?.thread_root_id
   const whose = root === undefined ? '' : root === null || root === '' ? ' chat' : root === threadHere() ? ' open' : ' other'
-  const more = 'tools' in Object(event) ? ` ${shapeOf(event.tools, 'tools')}` : 'working' in Object(event) ? ` ${shapeOf(event.working)} ${shapeOf(event.reason, 'reason')}` : typeof event?.body === 'string' && event.body.startsWith('{') ? ` ${/"kind":"(\w+)"/.exec(event.body)?.[1]} ${/"direction":"(\w+)"/.exec(event.body)?.[1] ?? ''}` : ''
+  const more = 'tools' in Object(event) ? ` ${shapeOf(Array.isArray(event.tools) ? event.tools.slice(-1) : event.tools, 'tools')}` : 'working' in Object(event) ? ` ${shapeOf(event.working)} ${shapeOf(event.reason, 'reason')}` : typeof event?.body === 'string' && event.body.startsWith('{') ? ` ${/"kind":"(\w+)"/.exec(event.body)?.[1]} ${/"direction":"(\w+)"/.exec(event.body)?.[1] ?? ''}` : ''
 
   return `${whose}${more}`.slice(0, 500)
 }

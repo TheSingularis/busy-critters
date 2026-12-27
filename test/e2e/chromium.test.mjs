@@ -129,7 +129,7 @@ describe('in Chromium', { timeout: 120_000 }, () => {
   test('the report has kinds and numbers, and nothing else', async () => {
     const report = await page.evaluate(() => busyCritters())
     assert.match(report, /socket claude\.ai\/v1\/sessions\/ws\/:id\/subscribe/)
-    assert.match(report, /chat \[\{tool_use_id:text,name:'Read'/)
+    assert.match(report, /chat \[\{id:text,name:'Read'/)
     assert.match(report, /s tool Read/)
     assert.doesNotMatch(report, /PRIVATE|abc/)
   })

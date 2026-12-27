@@ -1,7 +1,8 @@
 /**
  * Follows a project page. One stream carries what happens in the project's chat and in all of its threads, a small note at
  * a time: who is working, with which tools, and what was posted. The names of the fields come from a report of the real
- * page. What is inside `tools` was not in it, so that is read in any likely form. No page access here.
+ * page. `tools` has the last three or so, each with an id, a name, a status and when it started and ended. Other likely
+ * forms are read as well, should that change. No page access here.
  */
 import { isLetter } from './acts'
 import type { News } from './news'
@@ -9,7 +10,8 @@ import type { News } from './news'
 /** The chat itself, which has no thread. */
 const CHAT = ''
 type Said = News extends infer One ? (One extends News ? Omit<One, 'id' | 'isBeside'> : never) : never
-type Tool = { id: string; name: string; isOver: boolean }
+/** `isAtIt` is there if the list itself says that it still runs. */
+type Tool = { id: string; name: string; isOver: boolean; isAtIt?: true }
 /** `past` has the tools that are over, as a list may go on naming them. */
 type Room = { isOn: boolean; tools: Map<string, string>; past: Set<string> }
 
@@ -39,7 +41,7 @@ export const toolsOf = (given: unknown): Tool[] => {
     const status = textOf(tool.status, tool.state) ?? ''
     const isOver = /^(done|completed?|success|succeeded|finished|failed|error|errored|stopped|cancell?ed|ended)$/.test(status) || [tool.done, tool.finished, tool.completed].includes(true) || [tool.ended_at, tool.finished_at, tool.completed_at, tool.done_at].some(at => at !== undefined && at !== null)
 
-    return [{ id: textOf(tool.tool_use_id, tool.id, key) ?? `${name} ${count.get(name)}`, name, isOver }]
+    return [{ id: textOf(tool.tool_use_id, tool.id, key) ?? `${name} ${count.get(name)}`, name, isOver, ...(/^(running|in_progress|pending)$/.test(status) && { isAtIt: true as const }) }]
   })
 }
 
@@ -203,7 +205,7 @@ export class Project {
     for (const [id, name] of before) {
       const now = listed.find(one => one.id === id)
       // Where the list keeps those that are over without saying so, the next one tells. An agent may go on beside others.
-      const isPassed = added.length > 0 && !/^(Agent|Task|Workflow)$/.test(name)
+      const isPassed = added.length > 0 && now?.isAtIt !== true && !/^(Agent|Task|Workflow)$/.test(name)
       if (now === undefined || now.isOver || isPassed) this.finish(root, id)
       // Without an id of its own, a tool that is used again has the same one.
       if (now !== undefined && !tools.has(id)) past.add(id)

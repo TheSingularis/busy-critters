@@ -37,6 +37,17 @@ describe('a project', () => {
     assert.deepEqual(toolsOf({ items: [use('a', 'Bash')] }), one)
     assert.deepEqual([toolsOf(3), toolsOf(null), toolsOf([{ x: 1 }])], [[], [], []])
   })
+  test('the list of the real page, with two tools at once', () => {
+    const { told, brain, hear } = play()
+    const one = (id, name, isOver) => ({ id, name, input: {}, status: isOver ? 'completed' : 'running', started_at: 'x', ...(isOver && { ended_at: 'x' }) })
+    hear(starts(null), uses(null, one('a', 'Read', true), one('b', 'Bash')), uses(null, one('a', 'Read', true), one('b', 'Bash'), one('c', 'WebSearch')))
+    assert.deepEqual(told.map(({ k, name }) => name ?? k), ['start', 'Bash', 'WebSearch'])
+    assert.equal(brain.now().act, 'web')
+    hear(uses(null, one('b', 'Bash'), one('c', 'WebSearch', true)))
+    assert.equal(brain.now().act, 'command')
+    hear(uses(null, one('b', 'Bash', true), one('c', 'WebSearch', true)))
+    assert.equal(brain.now().act, 'think')
+  })
   test('a list that keeps what is over', () => {
     const { brain, hear } = play()
     hear(starts(null), uses(null, use('a', 'Read')), uses(null, use('a', 'Read'), use('b', 'mcp__hearthbot__message_thread')))

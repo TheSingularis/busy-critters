@@ -95,12 +95,15 @@ const did = id => message('user', { message: { content: [{ type: 'tool_result', 
 const THREAD = [[asked], [does('a', 'Bash')], [did('a'), does('b', 'mcp__hearthbot__message_thread')], [did('b'), message('user', { message: { content: '<relay from="coordinator">PRIVATE</relay>' } })], [does('c', 'Read')], [did('c'), message('assistant', { message: { content: [{ type: 'text', text: 'PRIVATE' }] } })], [message('result', { subtype: 'success', is_error: false })]]
 /** A project's stream: its chat works, and so does one of its threads. */
 const of = (thread_root_id, more) => ({ session_id: 'cse_abc', thread_root_id, at: new Date().toISOString(), ...more })
+/** The last three tools, as the real page is told of them. All but those that are named last are over. */
+const recent = (names, running = 1) => names.map((name, i) => ({ id: `toolu_${i}${name}`, name, input: { description: 'PRIVATE' }, started_at: 'x', ...(i < names.length - running ? { status: 'completed', ended_at: 'x' } : { status: 'running' }) })).slice(-3)
+const SENDS = 'mcp__hearthbot__message_thread'
 const PROJECT = [
   [of(null, { working: true, turn_started_at: 'x' })],
-  [of(null, { tools: [{ tool_use_id: 'a', name: 'Bash', title: 'PRIVATE' }] }), of('cmsg_abc', { working: true }), of('cmsg_abc', { tools: [{ tool_use_id: 'z', name: 'WebSearch' }] })],
-  [of(null, { tools: [{ tool_use_id: 'b', name: 'mcp__hearthbot__message_thread' }] })],
-  [of(null, { tools: [{ tool_use_id: 'c', name: 'Read' }] })],
-  [of(null, { tools: [] }), of(null, { text: 'PRIVATE', tool_use_id: 'd' })],
+  [of(null, { tools: recent(['Bash']) }), of('cmsg_abc', { working: true }), of('cmsg_abc', { tools: recent(['WebSearch']) })],
+  [of(null, { tools: recent(['Bash', SENDS]) })],
+  [of(null, { tools: recent(['Bash', SENDS, 'Read']) })],
+  [of(null, { tools: recent(['Bash', SENDS, 'Read'], 0) }), of(null, { text: 'PRIVATE', tool_use_id: 'd' })],
   [of('cmsg_abc', { working: false }), of(null, { working: false, reason: 'done' })],
 ]
 export const THREAD_ACTS = ['ponder', 'command', 'reply', 'read', 'reply', 'done']
