@@ -1,0 +1,196 @@
+/**
+ * The built extension on a phone. By itself this is the desktop Firefox made as small and as sharp as a phone, with a finger
+ * for a mouse: quick, and the same engine. With ANDROID set to the name of the app, such as `org.mozilla.firefox`, the same
+ * tests run in the real Firefox for Android on the device that `adb` finds, with its own keyboard, bars and rotation.
+ */
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { after, before, describe, test } from 'node:test'
+import { Command, Name } from 'selenium-webdriver/lib/command.js'
+import { CHARACTERS } from '../../dist-dev/testing.mjs'
+import { read } from '../png.mjs'
+import { adb, open, POPUP } from './gecko.mjs'
+import { ACTS, until, wait, WHOLE } from './server.mjs'
+
+const android = process.env.ANDROID
+/** Of a common phone: its width and height in CSS pixels, and how many real ones go into each. */
+const [WIDTH, HEIGHT, DENSITY] = [412, 780, 2.625]
+let browser, driver
+const go = async (query = '') => {
+  await driver.get(`${browser.server.url.replace('new', 'phone')}${query}`)
+  assert.ok(await until(place, Boolean), 'he is there')
+}
+before(async () => {
+  browser = await open({
+    android,
+    prefs: {
+      // He then only moves when he has a reason to, so a picture of him tells whether a tap reached him.
+      'ui.prefersReducedMotion': 1,
+      ...(!android && { 'layout.css.devPixelsPerPx': String(DENSITY), 'dom.disable_open_during_load': false, 'dom.w3c_touch_events.enabled': 1, 'ui.primaryPointerCapabilities': 1, 'ui.allPointerCapabilities': 1 }),
+    },
+  })
+  ;({ driver } = browser)
+  if (!android) {
+    // A window with toolbars can't be as narrow as a phone. One without can.
+    const before = await driver.getAllWindowHandles()
+    await run("open('about:blank', '', 'popup,width=412,height=780')")
+    const [popup] = (await until(() => driver.getAllWindowHandles(), now => now.length > before.length)).filter(one => !before.includes(one))
+    await driver.switchTo().window(popup)
+    await resize(WIDTH, HEIGHT)
+  }
+  await go()
+})
+after(() => browser?.close())
+
+const run = (code, ...args) => driver.executeScript(code, ...args)
+/** The window has edges of its own, so it is asked for until the page inside is right. */
+const resize = async (width, height) => {
+  const [outer, inner] = [await driver.manage().window().getRect(), await run('return [innerWidth, innerHeight]')]
+  await driver.manage().window().setRect({ width: Math.round(outer.width + width - inner[0]), height: Math.round(outer.height + height - inner[1]) })
+  await until(() => run('return innerWidth'), now => Math.abs(now - width) <= 1)
+}
+const place = () => run(`
+  const host = document.querySelector('busy-critters')
+  if (host === null || getComputedStyle(host).display === 'none') return null
+  const { left, top, right, bottom } = host.getBoundingClientRect()
+  return { left, top, right, bottom, box: document.querySelector('#box').getBoundingClientRect().toJSON(), wide: document.documentElement.clientWidth, sharp: devicePixelRatio }`)
+const isOn = at => at !== null && Math.abs(at.bottom - at.box.top) < 1 && Math.abs(at.box.right - 12 - at.right) < 1
+const touch = actions => driver.execute(new Command(Name.ACTIONS).setParameter('actions', [{ type: 'pointer', id: 'finger', parameters: { pointerType: 'touch' }, actions }]))
+const tap = (x, y) => touch([{ type: 'pointerMove', duration: 0, x: Math.round(x), y: Math.round(y) }, { type: 'pointerDown', button: 0 }, { type: 'pause', duration: 60 }, { type: 'pointerUp', button: 0 }])
+/** The middle of his body, and a spot in his picture where nothing is drawn. */
+const him = async () => { const { right, bottom } = await place(); const each = await size(); return [right - (96 - 36) * each, bottom - 10 * each] }
+const beside = async () => { const { right, bottom } = await place(); return [right - 3, bottom - 60] }
+const size = () => run('return Math.max(1, Math.round(1.5 * devicePixelRatio)) / devicePixelRatio')
+const photo = async () => {
+  const { left, top, right, bottom } = await place()
+  const all = read(Buffer.from(await driver.takeScreenshot(), 'base64'))
+  const each = all.width / await run('return innerWidth')
+  const dots = []
+  for (let y = Math.ceil(top * each); y < bottom * each - 1; y++) for (let x = Math.ceil(left * each); x < right * each - 1; x++) dots.push(all.at(x, y))
+  return dots
+}
+/** The same for the same picture of him. */
+const look = async () => createHash('sha256').update((await photo()).join()).digest('hex')
+const colors = async () => new Set(await photo())
+const act = () => run("return document.querySelector('busy-critters')?.dataset.act")
+
+describe(android ? `in Firefox for Android (${android})` : 'at the size of a phone', { timeout: 600_000 }, () => {
+  test('it is a phone', async () => {
+    const { userAgent, coarse, wide } = await run("return { userAgent: navigator.userAgent, coarse: matchMedia('(pointer: coarse)').matches, wide: innerWidth }")
+    assert.ok(coarse && wide < 500, `${wide}`)
+    assert.equal(/Android/.test(userAgent), Boolean(android))
+  })
+  test('he sits on the message box, all of him on the screen, in whole pixels', async () => {
+    const at = await until(place, isOn)
+    assert.ok(isOn(at), JSON.stringify(at))
+    assert.ok(at.left >= 0 && at.top >= 0 && at.right <= at.wide)
+    const dots = (at.bottom - at.top) * at.sharp / 48
+    assert.ok(Math.abs(dots - Math.round(dots)) < 0.02, `${dots}`)
+    assert.ok((await until(colors, now => now.has(CHARACTERS[0].body))).has(CHARACTERS[0].body))
+  })
+  test('the page does not get wider than the screen because of him', async () => {
+    assert.equal(await run('return document.documentElement.scrollWidth - document.documentElement.clientWidth'), 0)
+  })
+  test('he answers a tap, and the page under him does not get it', async () => {
+    await run('taps = 0')
+    const before = await look()
+    await tap(...await him())
+    assert.notEqual(await until(look, now => now !== before, 2500), before)
+    await wait(500)
+    assert.equal(await run('return taps'), 0)
+  })
+  test('a tap right beside him goes to the page, also after one on him', async () => {
+    await run('taps = 0')
+    await tap(...await beside())
+    assert.equal(await until(() => run('return taps'), now => now === 1), 1)
+    await tap(...await him())
+    await wait(700)
+    await tap(...await beside())
+    assert.equal(await until(() => run('return taps'), now => now === 2), 2)
+  })
+  test('a tap on him leaves the cursor in the message box', async () => {
+    const typing = () => run("return document.activeElement?.dataset.testid === 'chat-input'")
+    await run(`document.querySelector('[data-testid="chat-input"]').focus()`)
+    assert.equal(await typing(), true)
+    await until(place, isOn)
+    await tap(...await him())
+    await wait(500)
+    assert.equal(await typing(), true)
+    await run('document.activeElement.blur()')
+  })
+  test('a finger that moves over him to scroll the page does not leave him in the way', async () => {
+    const [x, y] = await him()
+    const move = (x, y) => ({ type: 'pointerMove', duration: 100, x: Math.round(x), y: Math.round(y) })
+    await touch([{ ...move(x - 60, y), duration: 0 }, { type: 'pointerDown', button: 0 }, move(x - 20, y), move(x, y), { type: 'pointerUp', button: 0 }])
+    await wait(700)
+    assert.equal(await run("return document.querySelector('busy-critters').style.pointerEvents"), 'none')
+  })
+  if (android) for (const [query, how] of [['', 'lies over the page'], ['?resizes', 'makes the page smaller']]) test(`with the keyboard up he is on the message box, when it ${how}`, async () => {
+    const isUp = () => /mInputShown=true/.test(adb('shell', 'dumpsys', 'input_method'))
+    await go(query)
+    const { left, top } = (await place()).box
+    await tap(left + 40, top + 30)
+    assert.equal(await until(isUp, Boolean, 15_000), true, 'the keyboard is there')
+    await wait(1500)
+    const seen = await until(place, isOn)
+    assert.ok(isOn(seen), JSON.stringify(seen))
+    // He can be seen: above the keyboard, and not over the top of what is left of the page.
+    const view = await run('const { offsetTop, height } = visualViewport; return { offsetTop, height }')
+    assert.ok(seen.bottom <= view.offsetTop + view.height && seen.bottom > view.offsetTop, JSON.stringify([seen, view]))
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+    assert.equal(await until(isUp, now => !now, 15_000), false)
+    await wait(1000)
+    assert.ok(isOn(await until(place, isOn)))
+  })
+  else test('with a keyboard under the message box he goes up with it, and down again', async () => {
+    const { bottom } = await place()
+    await run("document.querySelector('#box').style.bottom = '320px'")
+    const up = await until(place, now => isOn(now) && now.bottom < bottom - 250)
+    assert.ok(isOn(up) && up.bottom < bottom - 250, JSON.stringify(up))
+    await resize(WIDTH, HEIGHT - 300)
+    await run("document.querySelector('#box').style.bottom = '20px'")
+    const at = await until(place, isOn)
+    assert.ok(isOn(at), JSON.stringify(at))
+    assert.ok(at.top >= 0)
+    await resize(WIDTH, HEIGHT)
+  })
+  test('the phone turned on its side, and back', async () => {
+    const turn = async isWide => {
+      if (!android) return resize(...(isWide ? [HEIGHT, WIDTH] : [WIDTH, HEIGHT]))
+      adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0')
+      adb('shell', 'settings', 'put', 'system', 'user_rotation', isWide ? '1' : '0')
+    }
+    for (const isWide of [true, false]) {
+      await turn(isWide)
+      assert.equal(await until(() => run('return innerWidth > innerHeight'), now => now === isWide, 20_000), isWide)
+      const at = await until(place, isOn)
+      assert.ok(isOn(at), JSON.stringify(at))
+      assert.ok(at.left >= 0 && at.top >= 0 && at.right <= at.wide)
+    }
+  })
+  test('he acts out an answer, and the page gets all of it', async () => {
+    await run("acts.length = 0; void send('whole')")
+    const acts = await until(() => run('return acts'), now => now.includes('done'), 15_000)
+    assert.deepEqual(acts.filter(one => one !== 'idle' && one !== 'think'), ACTS)
+    assert.equal(await until(() => run('return window.got'), Boolean), WHOLE)
+  })
+  // On Android the settings are a page of their own, as wide as the screen, and not a small window at the toolbar.
+  test('the settings fit on the screen, and a finger can use them', async () => {
+    await driver.get(POPUP)
+    assert.equal(await until(() => run("return document.querySelectorAll('#characters label').length"), now => now === CHARACTERS.length), CHARACTERS.length)
+    if (!android) await resize(320, HEIGHT)
+    const { over, low, wide } = await run(`
+      const all = [...document.querySelectorAll('label')].map(one => one.getBoundingClientRect())
+      return { over: document.documentElement.scrollWidth - document.documentElement.clientWidth, low: Math.min(...all.map(one => one.height)), wide: Math.max(...all.map(one => one.right)) }`)
+    assert.equal(over, 0)
+    assert.ok(wide <= await run('return innerWidth'))
+    assert.ok(low >= 44, `the lowest thing to tap is ${low} pixels high`)
+    const spot = await run(`const one = document.querySelector('label:has(input[value="owl"])'); one.scrollIntoView({ block: 'center' }); const { left, top, width, height } = one.getBoundingClientRect(); return [left + width / 2, top + height / 2]`)
+    await tap(...spot)
+    assert.equal(await until(() => run(`return document.querySelector('input[value="owl"]').checked`), Boolean), true)
+    if (!android) await resize(WIDTH, HEIGHT)
+    await go()
+    const { body } = CHARACTERS.find(({ id }) => id === 'owl')
+    assert.ok((await until(colors, now => now.has(body))).has(body))
+  })
+})

@@ -1,37 +1,16 @@
 /** The built extension in a real Firefox. Selenium finds the browser and its driver, or gets them. */
 import assert from 'node:assert/strict'
-import { writeFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { after, before, describe, test } from 'node:test'
-import { join } from 'node:path'
-import { Builder } from 'selenium-webdriver'
-import firefox from 'selenium-webdriver/firefox.js'
-import { ROOT } from '../../scripts/lib.mjs'
-import { zip } from '../../scripts/files.mjs'
-import { ACTS, serve, THREAD_ACTS, until, WHOLE } from './server.mjs'
+import { open } from './gecko.mjs'
+import { ACTS, THREAD_ACTS, until, WHOLE } from './server.mjs'
 
-let server, driver, dir, file, addon
+let browser, server, driver, file, addon
 before(async () => {
-  server = await serve()
-  dir = mkdtempSync(join(tmpdir(), 'busy-critters-'))
-  const from = join(ROOT, 'dist/firefox')
-  file = join(dir, 'busy-critters.xpi')
-  writeFileSync(file, zip(readdirSync(from).map(name => [name, readFileSync(join(from, name))])))
-  const options = new firefox.Options().addArguments('-headless', '--width=900', '--height=600')
-    // Finds claude.ai on this computer, and takes the certificate made for it.
-    .setPreference('network.dns.localDomains', 'claude.ai')
-    .setPreference('network.stricttransportsecurity.preloadlist', false)
-    .setPreference('network.proxy.type', 0)
-  options.setAcceptInsecureCerts(true)
-  driver = await new Builder().forBrowser('firefox').setFirefoxOptions(options).build()
-  addon = await driver.installAddon(file, true)
+  browser = await open({ args: ['--width=900', '--height=600'] })
+  ;({ server, driver, file, addon } = browser)
   await driver.get(server.url)
 })
-after(async () => {
-  await driver?.quit()
-  server?.close()
-  if (dir) rmSync(dir, { recursive: true, force: true })
-})
+after(() => browser?.close())
 const act = () => driver.executeScript("return document.querySelector('busy-critters')?.dataset.act")
 
 describe('in Firefox', { timeout: 120_000 }, () => {

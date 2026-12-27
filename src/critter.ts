@@ -7,6 +7,8 @@ import { isShown } from './page'
 const SIZES: Readonly<Record<string, number>> = { small: 1, medium: 1.5, large: 2 }
 /** Pixels in from the right end of the message box. */
 const INSET = 12
+/** How long after a finger is lifted its click may still come, in milliseconds. */
+const CLICK_COMES = 400
 export type Settings = { on: boolean; size: string; character: unknown; arrival?: unknown }
 
 export class Critter {
@@ -14,6 +16,7 @@ export class Critter {
   box: Element | undefined
   private pet: Pet | undefined
   private doing: Doing | undefined
+  private letGo: ReturnType<typeof setTimeout> | undefined
 
   constructor(private settings: Settings) {
     this.host.style.cssText = 'all:initial;position:fixed;z-index:20;display:none;pointer-events:none'
@@ -33,8 +36,28 @@ export class Critter {
     this.pet?.stop()
   }
   /** Only what is really drawn of him can be clicked. The page under the rest of his picture stays in reach. */
-  point(x: number, y: number): void {
-    if (this.pet !== undefined && this.host.style.display === 'block') this.host.style.pointerEvents = this.pet.isOver(x, y) ? 'auto' : 'none'
+  point(x: number, y: number): boolean {
+    const isOver = this.host.style.display === 'block' && this.pet?.isOver(x, y) === true
+    this.host.style.pointerEvents = isOver ? 'auto' : 'none'
+
+    return isOver
+  }
+  /**
+   * A finger gives no sign before it comes down, so by then it is on whatever is under him. If it is on what is drawn of him,
+   * this keeps it from the page, and has him in the way for the click that follows.
+   */
+  touch(event: PointerEvent): void {
+    if (!this.point(event.clientX, event.clientY)) return
+    clearTimeout(this.letGo)
+    // Without this the message box would lose the cursor, and with it the keyboard.
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    this.pet?.click(event.clientX, event.clientY)
+  }
+  /** Out of the way again. A finger that comes down beside him would otherwise be on him, as nothing says that it is coming. */
+  lift(): void {
+    clearTimeout(this.letGo)
+    this.letGo = setTimeout(() => (this.host.style.pointerEvents = 'none'), CLICK_COMES)
   }
   /** Follows the message box as it grows, moves, goes and comes back. */
   place(): void {

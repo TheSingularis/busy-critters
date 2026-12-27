@@ -38,7 +38,7 @@
 
 It follows ordinary chats, project chats and their threads, and Claude Code on the web. With a thread open beside a project's chat, each message box has a critter of its own.
 
-Click your critter and it waves.
+Click or tap your critter and it waves.
 
 ## Characters
 
@@ -46,7 +46,7 @@ Click your critter and it waves.
 
 Grey tabby, black cat, ginger cat, Siamese, calico, dog, penguin, rabbit and owl.
 
-To change the character, select the extension's icon in the toolbar and select an animal. The change is immediate. You can also change the size, or hide the critter.
+To change the character, select the extension's icon in the toolbar and select an animal. In Firefox for Android, open the menu, then **Extensions**, then **Busy Critters**. The change is immediate. You can also change the size, or hide the critter.
 
 A sprite sheet for each character is in [`docs/sprites`](docs/sprites). [`index.json`](docs/sprites/index.json) names the rows.
 
@@ -108,7 +108,8 @@ npm test
 | `npm run build` | Builds `dist/chromium`, `dist/firefox`, `dist/safari` and the gallery |
 | `npm test` | Builds, checks the types, and runs the unit tests |
 | `npm run test:chromium` | Tests the extension in Chromium. First run `npx playwright-core install chromium` |
-| `npm run test:firefox` | Tests the extension in Firefox |
+| `npm run test:firefox` | Tests the extension in Firefox, also at the size of a phone and with touch |
+| `npm run test:android` | Tests the extension in Firefox for Android. First connect a phone or an emulator with `adb`, and install Firefox on it. You also need [geckodriver](https://github.com/mozilla/geckodriver/releases) on your path |
 | `npm run coverage` | Runs the unit tests and shows the coverage |
 | `npm run lint:firefox` | Runs Mozilla's checks |
 | `npm run sprites` | Draws the sprite sheets, the icons and the pictures in this file |

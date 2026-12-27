@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- On a touchscreen, your critter now answers a tap. Before, the tap went to the page behind it
+- On a phone, the settings use the width of the screen, and have larger controls
+
 ## 0.3.0
 
 - Your critter now follows project chats, their threads and Claude Code on the web, not only ordinary chats
