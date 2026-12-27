@@ -55,6 +55,7 @@ const place = () => run(`
   const { left, top, right, bottom } = host.getBoundingClientRect()
   return { left, top, right, bottom, box: document.querySelector('#box').getBoundingClientRect().toJSON(), wide: document.documentElement.clientWidth, sharp: devicePixelRatio }`)
 const isOn = at => at !== null && Math.abs(at.bottom - at.box.top) < 1 && Math.abs(at.box.right - 12 - at.right) < 1
+const isWhole = at => isOn(at) && at.left >= 0 && at.top >= 0 && at.right <= at.wide
 const touch = actions => driver.execute(new Command(Name.ACTIONS).setParameter('actions', [{ type: 'pointer', id: 'finger', parameters: { pointerType: 'touch' }, actions }]))
 const tap = (x, y) => touch([{ type: 'pointerMove', duration: 0, x: Math.round(x), y: Math.round(y) }, { type: 'pointerDown', button: 0 }, { type: 'pause', duration: 60 }, { type: 'pointerUp', button: 0 }])
 /** The middle of his body, and a spot in his picture where nothing is drawn. */
@@ -81,9 +82,8 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
     assert.equal(/Android/.test(userAgent), Boolean(android))
   })
   test('he sits on the message box, all of him on the screen, in whole pixels', async () => {
-    const at = await until(place, isOn)
-    assert.ok(isOn(at), JSON.stringify(at))
-    assert.ok(at.left >= 0 && at.top >= 0 && at.right <= at.wide)
+    const at = await until(place, isWhole)
+    assert.ok(isWhole(at), JSON.stringify(at))
     const dots = (at.bottom - at.top) * at.sharp / 48
     assert.ok(Math.abs(dots - Math.round(dots)) < 0.02, `${dots}`)
     assert.ok((await until(colors, now => now.has(CHARACTERS[0].body))).has(CHARACTERS[0].body))
@@ -149,9 +149,8 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
     assert.ok(isOn(up) && up.bottom < bottom - 250, JSON.stringify(up))
     await resize(WIDTH, HEIGHT - 300)
     await run("document.querySelector('#box').style.bottom = '20px'")
-    const at = await until(place, isOn)
-    assert.ok(isOn(at), JSON.stringify(at))
-    assert.ok(at.top >= 0)
+    const at = await until(place, isWhole)
+    assert.ok(isWhole(at), JSON.stringify(at))
     await resize(WIDTH, HEIGHT)
   })
   test('the phone turned on its side, and back', async () => {
@@ -163,9 +162,8 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
     for (const isWide of [true, false]) {
       await turn(isWide)
       assert.equal(await until(() => run('return innerWidth > innerHeight'), now => now === isWide, 20_000), isWide)
-      const at = await until(place, isOn)
-      assert.ok(isOn(at), JSON.stringify(at))
-      assert.ok(at.left >= 0 && at.top >= 0 && at.right <= at.wide)
+      const at = await until(place, isWhole)
+      assert.ok(isWhole(at), JSON.stringify(at))
     }
   })
   test('he acts out an answer, and the page gets all of it', async () => {
