@@ -25,8 +25,9 @@ async function send(how) {
   const button = document.querySelector('#go')
   button.dataset.testid = 'chat-input-stop'
   window.got = undefined
+  window.stopper = new AbortController()
   try {
-    const response = await fetch('/api/organizations/o/chat_conversations/c/completion?' + how, { method: 'POST', body: '{}' })
+    const response = await fetch('/api/organizations/o/chat_conversations/c/completion?' + how, { method: 'POST', body: '{}', signal: stopper.signal })
     window.reader = response.body.getReader()
     let text = ''
     for (const decoder = new TextDecoder();;) {
@@ -35,6 +36,8 @@ async function send(how) {
       text += decoder.decode(value, { stream: true })
     }
     window.got = text
+  } catch (error) {
+    if (error.name !== 'AbortError') throw error
   } finally {
     button.dataset.testid = 'chat-input-send'
   }

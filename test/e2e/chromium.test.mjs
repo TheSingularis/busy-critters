@@ -88,6 +88,14 @@ describe('in Chromium', { timeout: 120_000 }, () => {
     assert.equal(await until(act, now => now === 'pause'), 'pause')
     assert.equal(await until(() => server.state.closed, now => now > closed), closed + 1)
   })
+  test('when the page aborts the request he pauses, and it closes', async () => {
+    const { closed } = server.state
+    await page.evaluate(() => { void send('hang') })
+    assert.equal(await until(act, now => now === 'web'), 'web')
+    await page.evaluate(() => stopper.abort())
+    assert.equal(await until(act, now => now === 'pause'), 'pause')
+    assert.equal(await until(() => server.state.closed, now => now > closed), closed + 1)
+  })
   test('out of usage', async () => {
     await page.evaluate(() => { void send('limit') })
     assert.equal(await until(act, now => now === 'spent'), 'spent')

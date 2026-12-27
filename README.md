@@ -47,7 +47,7 @@ A sprite sheet for each character is in [`docs/sprites`](docs/sprites). [`index.
 |---|---|
 | Chrome, Edge, Brave and other Chromium browsers | 111 |
 | Firefox | 140 (Android: 142) |
-| Safari | 18 |
+| Safari (experimental, not tested in the browser) | 18 |
 
 Get the ZIP file for your browser from [Releases](https://github.com/TheSingularis/busy-critters/releases).
 

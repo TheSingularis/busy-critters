@@ -85,11 +85,13 @@ The API key has an expiry date. Replace it before then.
 
 ## Safari
 
+Safari is experimental. The pipeline builds the app, but nobody has tested the extension in Safari yet. Apple's packager warns that it does not know the `world` setting in the manifest, although MDN lists it for Safari 18. Without it, the critter follows only the stop button. Test this before you submit.
+
 Cost: membership of the Apple Developer Program, US$99 for each year. You do not need a Mac.
 
 1. Enrol at https://developer.apple.com/programs/enroll/.
 2. In [App Store Connect](https://appstoreconnect.apple.com), open **Apps**, select **+**, then **New App**.
-3. Select macOS, iOS or both. Use the bundle id `io.github.thesingularis.BusyCritters`.
+3. Select macOS, iOS or both. Use the bundle id `io.github.thesingularis.Busy-Critters`.
 4. Open **Users and Access > Xcode Cloud > Safari Web Extension Packager** and select **Upload**.
 5. Upload `busy-critters-safari-<version>.zip`.
 6. When the build is ready, test it with TestFlight.

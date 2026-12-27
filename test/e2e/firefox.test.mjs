@@ -54,12 +54,20 @@ describe('in Firefox', { timeout: 120_000 }, () => {
     assert.match(said, /web_search/)
     assert.doesNotMatch(said, /PRIVATE/)
   })
-  test('when the page stops reading he pauses, and the request closes', async () => {
-    const { closed } = server.state
+  // Firefox itself keeps a request open after its reader is cancelled, also without any extension. So only this much here.
+  test('when the page stops reading he pauses', async () => {
     await driver.executeScript("void send('hang')")
     assert.equal(await until(act, now => now === 'web'), 'web')
     await new Promise(done => setTimeout(done, 800))
     await driver.executeScript('void reader.cancel()')
+    assert.equal(await until(act, now => now === 'pause'), 'pause')
+  })
+  test('when the page aborts the request he pauses, and it closes', async () => {
+    const { closed } = server.state
+    await driver.executeScript("void send('hang')")
+    assert.equal(await until(act, now => now === 'web'), 'web')
+    await new Promise(done => setTimeout(done, 800))
+    await driver.executeScript('stopper.abort()')
     assert.equal(await until(act, now => now === 'pause'), 'pause')
     assert.equal(await until(() => server.state.closed, now => now > closed), closed + 1)
   })
