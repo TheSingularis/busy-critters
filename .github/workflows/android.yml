@@ -50,5 +50,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           script: |
+            # This image has root. geckodriver sees that and uses it, but then only half of its files come from the right user.
+            adb root && adb wait-for-device
             adb install "$RUNNER_TEMP/firefox.apk"
             npm run test:android
