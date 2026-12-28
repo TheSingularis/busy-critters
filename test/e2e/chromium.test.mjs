@@ -185,6 +185,21 @@ describe('in Chromium', { timeout: 120_000 }, () => {
     assert.equal(await until(isThere(body), Boolean), true)
     await settings(async popup => assert.equal(await until(() => popup.locator(`input[value="${who}"]`).isChecked(), Boolean), true))
   })
+  test('the settings offer to allow the site only while the browser keeps it back', async () => {
+    const shown = popup => popup.locator('.notice:visible').evaluateAll(all => all.map(one => one.id).join())
+    const extensions = await browser.newPage()
+    await extensions.goto('chrome://extensions')
+    const access = hostAccess => extensions.evaluate(([extensionId, hostAccess]) => chrome.developerPrivate.updateExtensionConfiguration({ extensionId, hostAccess }), [id, hostAccess])
+    await settings(async popup => {
+      await wait(500)
+      assert.equal(await shown(popup), '')
+      await access('ON_CLICK')
+      assert.equal(await until(() => shown(popup), now => now === 'access'), 'access')
+      await access('ON_ALL_SITES')
+      assert.equal(await until(() => shown(popup), now => now !== 'access'), '')
+    })
+    await extensions.close()
+  })
   test('the size', async () => {
     const tall = async () => { const { top, bottom } = await place(); return bottom - top }
     await settings(popup => popup.locator('#size').selectOption('small'))

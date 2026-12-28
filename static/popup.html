@@ -15,6 +15,10 @@
   #characters label:has(:focus-visible) { outline: 2px solid currentColor; outline-offset: 1px }
   #characters input { position: absolute; opacity: 0; pointer-events: none }
   canvas { display: block; width: 88px; max-width: 100%; aspect-ratio: 11 / 8; image-rendering: pixelated }
+  .notice { margin: 0 0 10px; padding: 10px; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 8px }
+  .notice[hidden] { display: none }
+  .notice p { margin: 0 }
+  #allow { font: inherit; width: 100%; min-height: 34px; margin-top: 10px }
   footer { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; font-size: 12px }
   footer nav { display: flex; gap: 14px }
   footer a { display: inline-flex; align-items: center; min-height: 24px; color: inherit }
@@ -23,12 +27,15 @@
     body { width: auto; min-width: 292px; max-width: 480px }
     .row { min-height: 48px }
     select { font: inherit; min-height: 40px }
+    #allow { min-height: 48px }
     #on { width: 24px; height: 24px }
     footer { font-size: 14px }
     footer nav { gap: 0; margin-right: -8px }
     footer a { min-height: 48px; padding: 0 8px }
   }
 </style>
+<div class="notice" id="access" hidden><p>Your critter can't appear until you allow Busy Critters on claude.ai.</p><button id="allow">Allow on claude.ai</button></div>
+<div class="notice" id="reload" role="status" hidden><p>Reload your open claude.ai tabs to see your critter.</p></div>
 <label class="row">Show on claude.ai <input type="checkbox" id="on"></label>
 <label class="row">Size <select id="size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
 <fieldset><legend>Character</legend><div id="characters"></div></fieldset>
