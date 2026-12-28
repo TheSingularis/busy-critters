@@ -18,6 +18,8 @@ const BUILD = '__BUILD__'
 const PATH = /\/(retry_)?completion$/
 /** Threads whose streams are read at once. The page may have let go of an older one without a word. */
 const MOST_THREADS = 6
+/** When this file started. Long after the page did, it has missed what was going on. */
+const began = performance.now()
 let last = 0
 const readers = new Map<number, ReadableStreamDefaultReader<Uint8Array>>()
 const life = new AbortController()
@@ -264,6 +266,9 @@ replace('fetch', theirs => new Proxy(theirs, {
         response => {
           if (signal.aborted) return response
           try {
+            const kind = response.headers.get('content-type')?.split(';')[0] ?? 'nothing'
+            // Those are how the page may get its news. The rest is of no use in a report.
+            if (!/^(text\/(html|css|javascript|plain)|application\/json|image\/|font\/)/.test(kind)) note(`fetch ${method}`, url, kind)
             if (response.headers.get('content-type')?.includes('event-stream') === true) void follow(id, url, response.clone(), isKnown)
             else if (isKnown) tell({ k: 'end', id, how: response.status === 429 ? 'limit' : response.ok ? 'done' : 'error' })
           } catch {
@@ -350,7 +355,7 @@ const report = (): string => {
   const input = [...document.querySelectorAll('[contenteditable="true"], textarea')].at(-1)
   const buttons = [...(input?.closest('form, fieldset') ?? input?.parentElement?.parentElement?.parentElement?.parentElement)?.querySelectorAll('button') ?? []]
 
-  return JSON.stringify({ build: BUILD, page: plain(location.pathname), thread: threadHere() !== undefined, critters: hosts.map(({ dataset: { act, stop } }) => [act, stop]), mains: [...document.querySelectorAll('main')].map(one => one.contains(input ?? null)), marked: document.querySelectorAll('[data-is-streaming]').length, buttons: buttons.map(one => [one.getAttribute('aria-label'), one.dataset.testid]), told, seen: Object.fromEntries(seen) }, null, 1)
+  return JSON.stringify({ build: BUILD, began: Math.round(began / 1000), page: plain(location.pathname), thread: threadHere() !== undefined, critters: hosts.map(({ dataset: { act, stop } }) => [act, stop]), mains: [...document.querySelectorAll('main')].map(one => one.contains(input ?? null)), marked: document.querySelectorAll('[data-is-streaming]').length, buttons: buttons.map(one => [one.getAttribute('aria-label'), one.dataset.testid]), told, seen: Object.fromEntries(seen) }, null, 1)
 }
 
 /** Leaves the page as it was. */

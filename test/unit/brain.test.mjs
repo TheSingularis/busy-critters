@@ -195,6 +195,20 @@ describe('going by the page', () => {
     for (const [isWriting, at] of [[false, 0], [false, 1300], [true, 1700], [false, 5000]]) brain.look(true, isWriting, at)
     assert.deepEqual(acts, ['ponder', 'reply', 'think'])
   })
+  test("the page's own list of agents is enough for helpers, until something better tells of them", () => {
+    const { brain, acts, hear } = play()
+    for (const at of [0, 1300]) brain.look(true, false, at)
+    brain.see(4)
+    assert.deepEqual([brain.now().helpers, acts.at(-1)], [[0, 1, 2, 3], 'team'])
+    brain.see(2)
+    assert.deepEqual(brain.now().helpers, [0, 1])
+    hear({ k: 'start', isLong: true }, { k: 'tool', tool: 'a', name: 'Agent' })
+    brain.see(2)
+    assert.deepEqual(brain.now().helpers, [4])
+    hear({ k: 'end', how: 'done' })
+    brain.see(0)
+    assert.deepEqual([brain.now().helpers, acts.at(-1)], [[], 'done'])
+  })
   test('typing hides the stop button, which stops nothing', () => {
     for (const isStream of [true, false]) {
       const { brain, acts, hear } = play()

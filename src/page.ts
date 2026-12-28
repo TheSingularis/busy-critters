@@ -72,6 +72,19 @@ export const stopIn = ({ box, panel }: Place): 'name' | 'label' | 'shape' | unde
   return buttons.some(one => !/record|dictat|listen|voice|mic/i.test(one.getAttribute('aria-label') ?? '') && [...one.querySelectorAll('svg')].some(isSquare)) ? 'shape' : undefined
 }
 
+/** What the page writes on the line of an agent at work, and on the line above several. In English only: nothing else on them tells. */
+const AGENT = /^Running an agent\b/
+const AGENTS = /\b(\d+) agents$/
+/** How many agents the page itself lists as at work, for when nothing else tells of them. */
+export const agentsIn = ({ box, panel }: Place): number => {
+  // The outermost of them: a line may have more buttons in it.
+  const lines = [...panel.querySelectorAll('button, [role="button"], summary')].filter(one => !box.contains(one) && one.parentElement?.closest('button, [role="button"], summary') == null && AGENT.test(one.textContent?.trim() ?? '') && isShown(one)).map(one => one.textContent!.trim())
+  const above = lines.flatMap(line => AGENTS.exec(line)?.[1] ?? []).map(Number)
+  const each = lines.length - above.length
+
+  return Math.min(MOST_AGENTS, each > 0 ? each : (above.at(-1) ?? 0))
+}
+const MOST_AGENTS = 20
 const TYPED = '[contenteditable="true"], textarea'
 /** How much is typed in a message box. */
 export const draftIn = ({ box }: Place): number => [...box.querySelectorAll(TYPED), box].reduce((sum, one) => sum + (one instanceof HTMLTextAreaElement ? one.value.length : one.matches(TYPED) ? (one.textContent?.trim().length ?? 0) : 0), 0)

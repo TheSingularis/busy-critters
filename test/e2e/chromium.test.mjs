@@ -113,6 +113,13 @@ describe('in Chromium', { timeout: 120_000 }, () => {
     const acts = await until(() => page.evaluate(() => window.acts), now => now.includes('done'), 12_000)
     assert.deepEqual(acts, ['ponder', 'reply', 'done'])
   })
+  test('the agents that the page lists are his helpers, when nothing else tells of them', async () => {
+    await page.evaluate(() => { acts.length = 0; agents(3); write() })
+    assert.ok((await until(() => page.evaluate(() => window.acts), now => now.includes('team'))).includes('team'))
+    await page.evaluate(() => document.querySelector('#agents').remove())
+    const acts = await until(() => page.evaluate(() => window.acts), now => now.includes('reply') && now.at(-1) === 'done', 12_000)
+    assert.equal(acts.at(-1), 'done')
+  })
   test('he goes on while someone types, though the stop button is hidden and the typed words grow', async () => {
     const type = async () => {
       await until(() => page.evaluate(() => window.acts), now => now.includes('reply'))
