@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3
+
+- The settings show the version, and have links to the project on GitHub and to Ko-fi
+
 ## 0.3.2
 
 - Each subagent has a small helper until it is done, in ordinary chats, project chats and threads

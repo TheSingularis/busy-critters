@@ -6,6 +6,7 @@ import { paintParts } from './pet'
 const on = document.querySelector<HTMLInputElement>('#on')!
 const size = document.querySelector<HTMLSelectElement>('#size')!
 const list = document.querySelector<HTMLElement>('#characters')!
+document.querySelector<HTMLElement>('#version')!.textContent = `v${chrome.runtime!.getManifest().version}`
 const keep = (items: Record<string, unknown>): void => void chrome.storage.local.set(items)
 
 const choices = CHARACTERS.map(({ id, name }) => {
