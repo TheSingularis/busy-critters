@@ -1,5 +1,5 @@
 /** What the tests and the picture scripts use, bundled as one module for Node.js. */
-export { actFor, actIn, isLetter } from './acts'
+export { actFor, actIn, isLetter, overIn } from './acts'
 export { Brain } from './brain'
 export { Project, toolsOf } from './project'
 export { Thread } from './thread'

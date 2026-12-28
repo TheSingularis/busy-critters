@@ -1,6 +1,6 @@
 /** Finds what is needed of claude.ai's page: its message boxes, its stop button, and whether an answer is being written. */
 import type { Act } from 'upstream-types'
-import { actIn } from './acts'
+import { actIn, overIn } from './acts'
 
 /** All that this relies on in claude.ai's page. When the site changes, look here first. */
 const PAGE = {
@@ -79,7 +79,7 @@ export const stopIn = ({ box, panel }: Place): 'name' | 'label' | 'shape' | unde
 }
 
 /** What the line above an answer in progress says, for when nothing else tells. In English only. */
-export type Status = { act: Act | undefined; agents: number }
+export type Status = { act: Act | undefined; agents: number; over: Act[] }
 const AGENT = /^Running an agent$/
 const AGENTS = /^(?:Running )?(\d+) agents$/
 const MOST_AGENTS = 20
@@ -87,14 +87,14 @@ export const statusIn = ({ panel }: Place): Status => {
   const line = [...panel.querySelectorAll(PAGE.status)].at(-1)
   const said = line?.querySelector(PAGE.says)?.textContent?.trim() ?? ''
   const act = actIn(said)
-  if (line === undefined) return { act, agents: 0 }
+  if (line === undefined) return { act, agents: 0, over: [] }
   // The agents are listed under the line, if the list is open. Only the innermost elements count, and not what is only read out.
   const words = [...(line.parentElement ?? line).querySelectorAll('*')].filter(one => one.childElementCount === 0 && one.closest(PAGE.says) === null).map(one => one.textContent?.trim() ?? '')
   const count = Math.max(0, ...[said, ...words].map(one => Number(AGENTS.exec(one)?.[1] ?? 0)))
   // The line itself says so as well.
   const listed = words.filter(one => AGENT.test(one)).length - 1
 
-  return { act, agents: Math.min(MOST_AGENTS, count > 0 ? count : listed > 0 ? listed : act === 'team' ? 1 : 0) }
+  return { act, over: overIn(said), agents: Math.min(MOST_AGENTS, count > 0 ? count : listed > 0 ? listed : act === 'team' ? 1 : 0) }
 }
 const TYPED = '[contenteditable="true"], textarea'
 /** How much is typed in a message box. */

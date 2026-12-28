@@ -61,3 +61,12 @@ export const actIn = (words: string): Act | undefined => {
 
   return /^\w+ing\b/i.test(said) ? WORDS.find(([kind]) => kind.test(said))?.[1] : undefined
 }
+
+const PAST: readonly (readonly [RegExp, Act])[] = [
+  [/\b(web|internet|sites?|websites?|browser|pages?)\b/i, 'web'],
+  [/\b(commands?|code|scripts?|terminal|tests?)\b/i, 'command'],
+  [/^(wrote|edited|created|updated|built|made|saved)\b/i, 'code'],
+  [/^(read|searched|looked|found|loaded|fetched|checked|viewed|listed)\b/i, 'read'],
+]
+/** What the page says is over, such as `Searched the web, ran a command`: the acts in it, as they stand there. */
+export const overIn = (words: string): Act[] => (actIn(words) !== undefined ? [] : words.split(/,\s*|\s+and\s+/).flatMap(one => PAST.find(([kind]) => kind.test(one.trim()))?.[1] ?? []))

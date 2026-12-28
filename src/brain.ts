@@ -11,6 +11,8 @@ const KEPT = 24
 const LETTERS_KEPT = 8
 /** How long the page may say nothing of agents that it has shown, in milliseconds. */
 const UNSEEN = 10_000
+/** What the page says that Claude does may be over in no time. It is shown for this long, in milliseconds. */
+const GLIMPSE = 2000
 
 export class Brain {
   private act: Act = 'idle'
@@ -40,6 +42,10 @@ export class Brain {
   private sightedAt = 0
   /** What the page itself says that Claude does. */
   private sight: Act | undefined
+  /** What was shown of that in this answer, what the page last said was over, and what is shown now, and until when. */
+  private shown = new Set<Act>()
+  private wasOver: Act[] = []
+  private glimpsed: { act: Act; until: number } | undefined
   /** The page's own signs, for when there is no stream to follow, such as after a reload. */
   private isByPage = false
   private sawStop = false
@@ -89,6 +95,8 @@ export class Brain {
     this.sending.clear()
     this.sights = []
     this.sight = undefined
+    this.shown.clear()
+    this.glimpsed = undefined
     // Those in the background go on without him.
     const goOn = new Set(this.left.values())
     for (const [call, id] of this.helpers) {
@@ -205,10 +213,11 @@ export class Brain {
 
   /**
    * What the page itself shows: how many agents are at work, which only counts while no other helper is known of, and what
-   * Claude does, which only counts while no stream is heard.
+   * Claude does, which only counts while no stream is heard. The page may also only say it once it is `over`.
    */
-  see(seen: number, act?: Act): void {
+  see(seen: number, said?: Act, over: Act[] = []): void {
     const { sights, helpers } = this
+    const act = this.glimpse(said, over)
     if (seen > 0) this.sightedAt = this.at
     // Agents go on in the background while Claude writes, and the page says nothing of them until he is done.
     const count = seen === 0 && this.isByPage && this.at - this.sightedAt < UNSEEN ? sights.length : seen
@@ -226,6 +235,21 @@ export class Brain {
     }
     for (const call of sights.splice(wanted)) helpers.delete(call)
     ;(act !== undefined || this.act !== 'reply') && (this.isByPage || (this.open.size > 0 && /^(think|ponder|team)$/.test(this.act))) ? this.think() : this.tell(this.now())
+  }
+  /** What to show of what the page says. Something short, or that was missed, gets its time. */
+  private glimpse(said: Act | undefined, over: Act[]): Act | undefined {
+    const { shown, wasOver, at } = this
+    const isWork = (act: Act | undefined): act is Act => act !== undefined && !/^(think|team|reply)$/.test(act)
+    const missed = this.isByPage ? over.find(act => !wasOver.includes(act) && !shown.has(act)) : undefined
+    this.wasOver = over
+    const next = isWork(said) ? said : missed
+    if (next !== undefined) {
+      if (next !== this.glimpsed?.act || missed !== undefined) this.glimpsed = { act: next, until: at + GLIMPSE }
+      shown.add(next)
+    }
+    if (this.glimpsed !== undefined && at >= this.glimpsed.until && next === undefined) this.glimpsed = undefined
+
+    return isWork(said) ? said : (this.glimpsed?.act ?? said)
   }
   /** Whether an answer is going on, as far as he knows. */
   isAtWork(): boolean {
