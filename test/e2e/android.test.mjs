@@ -47,8 +47,19 @@ before(async () => {
     await resize(WIDTH, HEIGHT)
   }
   await go()
+  if (android) await toFront('after the start')
 })
 after(() => browser?.close())
+
+/** The window that gets the taps and the keyboard. A new emulator can put its home screen over Firefox, and WebDriver doesn't notice. */
+const front = () => adb('shell', 'dumpsys', 'window').match(/mCurrentFocus.*/)?.[0] ?? ''
+const isFront = () => front().includes(`${android}/`)
+const toFront = async when => {
+  if (await until(isFront, Boolean, 2000)) return
+  console.log(`Firefox was not in front ${when}: ${front()}`)
+  adb('shell', 'am', 'start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-p', android)
+  assert.ok(await until(isFront, Boolean, 10_000), `Firefox comes to the front. There now: ${front()}`)
+}
 
 const run = (code, ...args) => driver.executeScript(code, ...args)
 /** The window has edges of its own, so it is asked for until the page inside is right. */
@@ -137,7 +148,9 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
     const isUp = () => /mInputShown=true/.test(adb('shell', 'dumpsys', 'input_method'))
     // It may be on its way out already, from the test before. The key would then leave Firefox instead.
     const away = async () => { if (await until(isUp, now => !now, 3000)) adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); return until(isUp, now => !now, 15_000) }
+    await toFront('before the keyboard')
     await away()
+    await toFront('once the last keyboard was gone')
     await go(query)
     // A page that opens just after a keyboard went can still be as small as with it, for a moment.
     const tall = await until(() => run('return innerHeight / innerWidth'), now => now > 1.5)
@@ -154,7 +167,7 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
       adb('shell', 'input', 'tap', ...spot)
       return until(isUp, Boolean, 4000)
     }
-    assert.equal(await until(press, Boolean, 20_000), true, `the keyboard is there. In front: ${adb('shell', 'dumpsys', 'window').match(/mCurrentFocus.*/)?.[0]}`)
+    assert.equal(await until(press, Boolean, 20_000), true, `the keyboard is there. In front: ${front()}`)
     await wait(1500)
     const seen = await until(place, isOn)
     assert.ok(isOn(seen), JSON.stringify(seen))
