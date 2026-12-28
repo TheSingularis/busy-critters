@@ -223,13 +223,16 @@ describe('going by the page', () => {
     assert.deepEqual([helpers(), acts.at(-1)], [2, 'team'])
     brain.seeThreads(1, 8000)
     assert.equal(helpers(), 1)
-    // The stream knows better.
-    hear({ k: 'left', task: 'thread', what: 'agent' })
+    // One that the stream tells of is among them, and the others stay.
+    hear({ k: 'left', task: 'cmsg_1', what: 'agent' })
     brain.seeThreads(1, 8400)
     assert.equal(helpers(), 1)
-    hear({ k: 'ended', task: 'thread', how: 'completed' })
-    brain.seeThreads(1, 8800)
-    brain.seeThreads(0, 9200)
+    for (const at of [8500, 11_500]) brain.seeThreads(3, at)
+    assert.equal(helpers(), 3)
+    brain.seeThreads(1, 11_900)
+    hear({ k: 'ended', task: 'cmsg_1', how: 'completed' })
+    brain.seeThreads(1, 12_300)
+    brain.seeThreads(0, 12_700)
     assert.equal(helpers(), 0)
   })
   test('the page says itself what Claude does, when nothing else tells', () => {

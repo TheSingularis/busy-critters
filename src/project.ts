@@ -66,6 +66,8 @@ const FORGOTTEN = 600_000
 const WRITES = 3000
 /** No agent is done this soon. If its call is over by then, it goes on in the background. */
 const LAUNCHED = 5000
+/** Stands for the session of a thread that has only just been started, until its own is heard of. */
+const STARTING = 'starting'
 
 export class Project {
   private rooms = new Map<string, Room>()
@@ -142,6 +144,13 @@ export class Project {
     const how = isOld ? 'old' : /limit|usage/.test(why) ? 'limit' : /stop|interrupt|cancel|abort/.test(why) ? 'cut' : /error|fail/.test(why) ? 'error' : 'done'
     this.isSeen(root) ? this.tell(root, { k: 'end', how }) : this.help(root, false)
   }
+  /** It is at work as far as is known, though it says nothing itself yet: its machine may still be starting. */
+  private expect(root: string): void {
+    if (root === CHAT || this.rooms.has(root)) return
+    this.begin(root, STARTING)
+    this.unsure.set(root, this.now())
+    this.waiting ??= setTimeout(() => this.giveUp(), COMES_BACK)
+  }
   private handBack(root: string, task: string): void {
     if (this.room(root).agents.delete(task) && this.isSeen(root)) this.tell(root, { k: 'ended', task, how: 'completed' })
   }
@@ -198,6 +207,7 @@ export class Project {
     this.waiting = setTimeout(() => this.giveUp(), COMES_BACK)
   }
   private giveUp(): void {
+    this.waiting = undefined
     for (const [root, since] of this.unsure) {
       if (!this.isSeen(root) && this.now() - since < FORGOTTEN) continue
       this.unsure.delete(root)
@@ -214,6 +224,7 @@ export class Project {
       const root = textOf(given.thread_root_id) ?? CHAT
       const session = String(given.session_id)
       this.unsure.delete(root)
+      this.room(root).by.delete(STARTING)
       if ('working' in given) given.working && given.clear !== true ? this.begin(root, session) : this.end(root, given.reason, false, session)
       else if ('tools' in given) this.hearTools(root, session, toolsOf(given.tools))
       else if ('text' in given) {
@@ -280,6 +291,8 @@ export class Project {
     } catch {
       return
     }
+    // One that was moved here from elsewhere has nothing to do yet.
+    if (note?.kind === 'thread_started' && note.standalone !== true) this.expect(textOf(note.thread_root_id) ?? CHAT)
     if (note?.kind !== 'activity' || note.tool !== 'send_message') return
     const isIn = note.direction === 'received'
     if (!isIn && note.direction !== 'sent') return
