@@ -198,6 +198,10 @@ npm run build -- --as-is
 
 The Firefox extension is then in `dist/firefox`, identical to the submitted package. [esbuild](https://esbuild.github.io) puts the modules together and removes the types. The code is not minified.
 
+## Support
+
+If you like Busy Critters, you can [support it on Ko-fi](https://ko-fi.com/thesingularis).
+
 ## Licence
 
 [MIT](LICENSE). The animation engine is copyright samyin999. Keep `LICENSE` with any copy that you share. [NOTICE.md](NOTICE.md) has the credits.
