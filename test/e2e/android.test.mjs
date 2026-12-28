@@ -200,7 +200,7 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
     assert.equal(await until(() => run("return document.querySelectorAll('#characters label').length"), now => now === CHARACTERS.length), CHARACTERS.length)
     if (!android) await resize(320, HEIGHT)
     const { over, low, wide } = await run(`
-      const all = [...document.querySelectorAll('label')].map(one => one.getBoundingClientRect())
+      const all = [...document.querySelectorAll('label, footer a')].map(one => one.getBoundingClientRect())
       return { over: document.documentElement.scrollWidth - document.documentElement.clientWidth, low: Math.min(...all.map(one => one.height)), wide: Math.max(...all.map(one => one.right)) }`)
     assert.equal(over, 0)
     assert.ok(wide <= await run('return innerWidth'))

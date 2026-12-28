@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { after, before, describe, test } from 'node:test'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
-import { ROOT } from '../../scripts/lib.mjs'
+import { ROOT, VERSION } from '../../scripts/lib.mjs'
 import { CHARACTERS } from '../../dist-dev/testing.mjs'
 import { read } from '../png.mjs'
 import { ACTS, serve, THREAD_ACTS, until, wait, WHOLE } from './server.mjs'
@@ -169,6 +169,13 @@ describe('in Chromium', { timeout: 120_000 }, () => {
       assert.equal(await popup.locator('input[value="tabby"]').isChecked(), true)
       const pictures = await popup.evaluate(() => [...document.querySelectorAll('canvas')].map(canvas => canvas.toDataURL()))
       assert.equal(new Set(pictures).size, CHARACTERS.length)
+    })
+  })
+  test('the settings say which version it is, and link to the source', async () => {
+    await settings(async popup => {
+      assert.equal(await popup.locator('#version').innerText(), `Version ${VERSION}`)
+      const link = popup.getByRole('link', { name: 'GitHub' })
+      assert.deepEqual([await link.getAttribute('href'), await link.getAttribute('target')], ['https://github.com/TheSingularis/busy-critters', '_blank'])
     })
   })
   for (const { id: who, name, body } of [...CHARACTERS].reverse()) test(`he becomes the ${name.toLowerCase()} at once, and it is kept`, async () => {

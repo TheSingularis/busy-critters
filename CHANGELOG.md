@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3
+
+- The settings show the version, and have a link to the project on GitHub
+
 ## 0.3.2
 
 - Each subagent has a small helper until it is done, in ordinary chats, project chats and threads
