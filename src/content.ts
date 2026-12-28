@@ -5,7 +5,7 @@ import { Critter } from './critter'
 import type { Settings } from './critter'
 import { answer, BACK, clear, NEWS } from './life'
 import type { News } from './news'
-import { agentsIn, draftIn, places, stopIn, writingWatch } from './page'
+import { draftIn, places, statusIn, stopIn, writingWatch } from './page'
 
 const settings: Settings = { on: true, size: 'medium', character: DEFAULT }
 /**
@@ -69,7 +69,8 @@ const look = (): void => {
     if (place === undefined) return i === 0 ? brain.look(false, false, now) : []
     // While nothing goes on nobody asks, and a long chat need not be measured.
     const isAtWork = stop !== undefined || brain.isAtWork()
-    brain.see(isAtWork ? agentsIn(place) : 0)
+    const { act, agents } = isAtWork ? statusIn(place) : { act: undefined, agents: 0 }
+    brain.see(agents, act)
     return brain.look(stop !== undefined, isAtWork && watches[i]!(place, now), now, draftIn(place))
   })
   if (letGo.length > 0) window.postMessage({ from: BACK, letGo }, location.origin)

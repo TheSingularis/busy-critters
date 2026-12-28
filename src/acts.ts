@@ -40,3 +40,16 @@ export const actFor = (tool: string): Act | undefined => {
 
   return act === 'command' && CHANGES.test(own) && !COMMANDS.test(own) ? 'code' : act
 }
+
+/** For words of the page's own, such as `Running a command`. The first that fits counts. */
+const WORDS: readonly (readonly [RegExp, Act])[] = [
+  [/^\W*(thinking|pondering|planning)\b/i, 'think'],
+  [/^\W*\w+ (an?|the|\d+) (sub)?agents?\b/i, 'team'],
+  [/\b(web|internet|sites?|websites?|browser|pages?)\b/i, 'web'],
+  [/\b(commands?|code|scripts?|terminal|tests?)\b/i, 'command'],
+  [/^\W*(writing|editing|creating|updating|building|making|saving)\b/i, 'code'],
+  [/^\W*(reading|searching|looking|finding|loading|fetching|checking|viewing|listing)\b/i, 'read'],
+  [/^\W*(sending|messaging|replying|responding|drafting)\b/i, 'reply'],
+  [/^\W*(running|using|calling)\b/i, 'command'],
+]
+export const actIn = (words: string): Act | undefined => WORDS.find(([kind]) => kind.test(words))?.[1]

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { actFor, Brain, isLetter } from '../../dist-dev/testing.mjs'
+import { actFor, actIn, Brain, isLetter } from '../../dist-dev/testing.mjs'
 
 const play = () => {
   const acts = []
@@ -208,6 +208,17 @@ describe('going by the page', () => {
     hear({ k: 'end', how: 'done' })
     brain.see(0)
     assert.deepEqual([brain.now().helpers, acts.at(-1)], [[], 'done'])
+  })
+  test('the page says itself what Claude does, when nothing else tells', () => {
+    const { brain, acts } = play()
+    for (const [said, at] of [['Thinking', 0], ['Thinking', 1300], ['Running a command', 1700], ['Running a command', 2100], ['Searching the web', 2500], ['Running an agent', 2900], ['Hello', 3300]]) {
+      const act = actIn(said)
+      brain.see(act === 'team' ? 1 : 0, act)
+      brain.look(true, false, at)
+    }
+    assert.deepEqual(acts.filter((act, i) => act !== acts[i - 1]), ['ponder', 'command', 'web', 'team', 'think'])
+    brain.look(false, false, 5000)
+    assert.equal(acts.at(-1), 'done')
   })
   test('typing hides the stop button, which stops nothing', () => {
     for (const isStream of [true, false]) {

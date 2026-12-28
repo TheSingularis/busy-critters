@@ -26,6 +26,7 @@ export class Critter {
   hear(doing: Doing): void {
     this.doing = doing
     this.host.dataset.act = doing.act
+    this.host.dataset.helpers = String(doing.helpers.length)
     this.pet?.hear(doing)
   }
   redraw(): void {

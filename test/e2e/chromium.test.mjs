@@ -113,12 +113,22 @@ describe('in Chromium', { timeout: 120_000 }, () => {
     const acts = await until(() => page.evaluate(() => window.acts), now => now.includes('done'), 12_000)
     assert.deepEqual(acts, ['ponder', 'reply', 'done'])
   })
-  test('the agents that the page lists are his helpers, when nothing else tells of them', async () => {
-    await page.evaluate(() => { acts.length = 0; agents(3); write() })
-    assert.ok((await until(() => page.evaluate(() => window.acts), now => now.includes('team'))).includes('team'))
-    await page.evaluate(() => document.querySelector('#agents').remove())
-    const acts = await until(() => page.evaluate(() => window.acts), now => now.includes('reply') && now.at(-1) === 'done', 12_000)
-    assert.equal(acts.at(-1), 'done')
+  test('he goes by what the page says, when nothing else tells', async () => {
+    const other = await browser.newPage()
+    await other.goto(server.url)
+    const act = is => until(() => other.evaluate(() => document.querySelector('busy-critters')?.dataset.act), now => now === is)
+    assert.equal(await act('idle'), 'idle')
+    await other.evaluate(() => { status('Thinking'); document.querySelector('#go').dataset.testid = 'chat-input-stop' })
+    assert.equal(await act('ponder'), 'ponder')
+    for (const [said, is, agents, listed] of [['Running a command', 'command'], ['Running an agent', 'team', 4], ['Searching the web', 'web'], ['Running an agent', 'team', undefined, 3], ['Reading a file', 'read'], ['Running an agent', 'team']]) {
+      await other.evaluate(all => status(...all), [said, agents, listed])
+      assert.equal(await act(is), is)
+      const helpers = is === 'team' ? agents ?? listed ?? 1 : 0
+      assert.equal(await until(() => other.evaluate(() => Number(document.querySelector('busy-critters').dataset.helpers)), now => now === helpers), helpers)
+    }
+    await other.evaluate(() => { document.querySelector('#go').dataset.testid = 'chat-input-send' })
+    assert.equal(await act('done'), 'done')
+    await other.close()
   })
   test('he goes on while someone types, though the stop button is hidden and the typed words grow', async () => {
     const type = async () => {

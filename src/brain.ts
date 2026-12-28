@@ -35,6 +35,8 @@ export class Brain {
   /** The helpers that are only known from the page's own list of agents. */
   private sights: string[] = []
   private sighted = 0
+  /** What the page itself says that Claude does. */
+  private sight: Act | undefined
   /** The page's own signs, for when there is no stream to follow, such as after a reload. */
   private isByPage = false
   private sawStop = false
@@ -68,7 +70,7 @@ export class Brain {
   }
   private think(): void {
     const acts = [...this.running.values()]
-    this.show(acts.findLast(act => act !== 'team') ?? acts.at(-1) ?? (this.sights.length > 0 ? 'team' : this.isAtDesk ? 'think' : 'ponder'))
+    this.show(acts.findLast(act => act !== 'team') ?? acts.at(-1) ?? (this.isByPage && this.sight !== 'think' ? this.sight : undefined) ?? (this.sights.length > 0 ? 'team' : this.isAtDesk ? 'think' : 'ponder'))
   }
   private begin(): void {
     // Another request right after the last one carries on with it, at the same computer.
@@ -83,6 +85,7 @@ export class Brain {
     this.running.clear()
     this.sending.clear()
     this.sights = []
+    this.sight = undefined
     // Those in the background go on without him.
     const goOn = new Set(this.left.values())
     for (const [call, id] of this.helpers) {
@@ -197,19 +200,26 @@ export class Brain {
     return true
   }
 
-  /** How many agents the page itself shows at work. That only counts while no other helper is known of. */
-  see(count: number): void {
+  /**
+   * What the page itself shows: how many agents are at work, which only counts while no other helper is known of, and what
+   * Claude does, which only counts while no stream is heard.
+   */
+  see(count: number, act?: Act): void {
     const { sights, helpers } = this
+    const isNew = act !== this.sight
+    this.sight = act
     const wanted = helpers.size > sights.length ? 0 : count
-    if (wanted === sights.length) return
+    if (wanted === sights.length) {
+      if (isNew && this.isByPage && this.act !== 'reply') this.think()
+      return
+    }
     while (sights.length < wanted) {
       const call = `sight ${this.sighted++}`
       sights.push(call)
       this.join(call)
     }
     for (const call of sights.splice(wanted)) helpers.delete(call)
-    const isWaiting = this.act === 'think' || this.act === 'ponder' || this.act === 'team'
-    isWaiting && this.isAtWork() ? this.think() : this.tell(this.now())
+    this.act !== 'reply' && (this.isByPage || (this.open.size > 0 && /^(think|ponder|team)$/.test(this.act))) ? this.think() : this.tell(this.now())
   }
   /** Whether an answer is going on, as far as he knows. */
   isAtWork(): boolean {

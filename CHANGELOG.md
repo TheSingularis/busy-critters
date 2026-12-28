@@ -3,7 +3,8 @@
 ## 0.4.0
 
 - In a project's chat or an open thread, each subagent has a small helper until it is done
-- After a reload, or where nothing else tells of them, subagents are counted from the page's own list (in English only)
+- Ordinary chats show the right scenes again. claude.ai changed how they get their news, so your critter now goes by the page's own status line there (in English only)
+- The same line gives subagents their helpers, also after a reload
 
 ## 0.3.1
 

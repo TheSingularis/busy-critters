@@ -1,10 +1,16 @@
 /** Finds what is needed of claude.ai's page: its message boxes, its stop button, and whether an answer is being written. */
+import type { Act } from 'upstream-types'
+import { actIn } from './acts'
+
 /** All that this relies on in claude.ai's page. When the site changes, look here first. */
 const PAGE = {
   input: ['[data-testid="chat-input"]', 'div.ProseMirror[contenteditable="true"]'],
   stop: ['[data-testid="chat-input-stop"]', 'button[aria-label="Stop response"]'],
   /** What a stop button in the message box may be called, where it is none of those. The microphone has one too. */
   stops: /^(stop|interrupt)\b(?!.*(record|dictat|listen|voice|mic))/i,
+  /** The line that says what Claude is at, and the part of it that is read out. */
+  status: '[data-testid="TurnStatus"]',
+  says: '[role="status"], [data-testid="status"]',
   writing: '[data-is-streaming="true"]',
 }
 
@@ -72,19 +78,24 @@ export const stopIn = ({ box, panel }: Place): 'name' | 'label' | 'shape' | unde
   return buttons.some(one => !/record|dictat|listen|voice|mic/i.test(one.getAttribute('aria-label') ?? '') && [...one.querySelectorAll('svg')].some(isSquare)) ? 'shape' : undefined
 }
 
-/** What the page writes on the line of an agent at work, and on the line above several. In English only: nothing else on them tells. */
-const AGENT = /^Running an agent\b/
-const AGENTS = /\b(\d+) agents$/
-/** How many agents the page itself lists as at work, for when nothing else tells of them. */
-export const agentsIn = ({ box, panel }: Place): number => {
-  // The outermost of them: a line may have more buttons in it.
-  const lines = [...panel.querySelectorAll('button, [role="button"], summary')].filter(one => !box.contains(one) && one.parentElement?.closest('button, [role="button"], summary') == null && AGENT.test(one.textContent?.trim() ?? '') && isShown(one)).map(one => one.textContent!.trim())
-  const above = lines.flatMap(line => AGENTS.exec(line)?.[1] ?? []).map(Number)
-  const each = lines.length - above.length
-
-  return Math.min(MOST_AGENTS, each > 0 ? each : (above.at(-1) ?? 0))
-}
+/** What the line above an answer in progress says, for when nothing else tells. In English only. */
+export type Status = { act: Act | undefined; agents: number }
+const AGENT = /^Running an agent$/
+const AGENTS = /^(\d+) agents$/
 const MOST_AGENTS = 20
+export const statusIn = ({ panel }: Place): Status => {
+  const line = [...panel.querySelectorAll(PAGE.status)].at(-1)
+  const said = line?.querySelector(PAGE.says)?.textContent?.trim() ?? ''
+  const act = actIn(said)
+  if (line === undefined) return { act, agents: 0 }
+  // The agents are listed under the line, if the list is open. Only the innermost elements count, and not what is only read out.
+  const words = [...(line.parentElement ?? line).querySelectorAll('*')].filter(one => one.childElementCount === 0 && one.closest(PAGE.says) === null).map(one => one.textContent?.trim() ?? '')
+  const count = Number(words.flatMap(one => AGENTS.exec(one)?.[1] ?? []).at(-1) ?? 0)
+  // The line itself says so as well.
+  const listed = words.filter(one => AGENT.test(one)).length - 1
+
+  return { act, agents: Math.min(MOST_AGENTS, count > 0 ? count : listed > 0 ? listed : act === 'team' ? 1 : 0) }
+}
 const TYPED = '[contenteditable="true"], textarea'
 /** How much is typed in a message box. */
 export const draftIn = ({ box }: Place): number => [...box.querySelectorAll(TYPED), box].reduce((sum, one) => sum + (one instanceof HTMLTextAreaElement ? one.value.length : one.matches(TYPED) ? (one.textContent?.trim().length ?? 0) : 0), 0)

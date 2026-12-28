@@ -43,14 +43,14 @@ function beside() {
   one.append(box)
   document.body.append(one)
 }
-/** Agents, as the page lists them. */
-function agents(count) {
-  document.querySelector('#agents')?.remove()
-  const list = document.createElement('div')
-  list.id = 'agents'
-  const line = text => '<button><span>Running an agent</span> <span>' + text + '</span></button>'
-  list.innerHTML = '<p>I am Running an agent, 9 agents</p>' + line('5m 35s · 4 agents') + Array.from({ length: count }, (_, i) => line('PRIVATE ' + i)).join('')
-  document.body.append(list)
+/** The line of the page that says what Claude does, and its agents: how many, and those that are listed. */
+function status(said, agents, listed = 0) {
+  document.querySelector('#answer')?.remove()
+  const answer = document.createElement('div')
+  answer.id = 'answer'
+  const line = text => '<div role="group"><span><span>' + said + '</span></span> <span>PRIVATE</span>' + text + '</div>'
+  answer.innerHTML = '<div><div data-testid="TurnStatus"><span role="status">' + said + '</span>' + line(agents === undefined ? '' : '<span><bdi>' + agents + ' agents</bdi></span>') + '</div>' + line('').repeat(listed) + '</div>'
+  document.body.append(answer)
 }
 /** A chat whose words come in some way that nobody knows, under a stop button with a name in another language. */
 function write() {
