@@ -1,7 +1,9 @@
 /** The built extension in a real Firefox. Selenium finds the browser and its driver, or gets them. */
 import assert from 'node:assert/strict'
 import { after, before, describe, test } from 'node:test'
-import { open } from './gecko.mjs'
+import { By } from 'selenium-webdriver'
+import firefox from 'selenium-webdriver/firefox.js'
+import { open, POPUP } from './gecko.mjs'
 import { ACTS, THREAD_ACTS, until, WHOLE } from './server.mjs'
 
 let browser, server, driver, file, addon
@@ -80,6 +82,39 @@ describe('in Firefox', { timeout: 120_000 }, () => {
     await new Promise(done => setTimeout(done, 2500))
     assert.equal(await count(), 1)
     assert.equal(await starts(), 1)
+  })
+  test('without access to the site, the settings offer to allow it, and then say to reload', async () => {
+    await driver.setContext(firefox.Context.CHROME)
+    await driver.executeAsyncScript(`
+      const [id, done] = arguments
+      // Firefox's own question is outside the page, so here it is answered with yes at once.
+      Services.prefs.setBoolPref('extensions.webextOptionalPermissionPrompts', false)
+      const { ExtensionPermissions } = ChromeUtils.importESModule('resource://gre/modules/ExtensionPermissions.sys.mjs')
+      ExtensionPermissions.remove(id, { permissions: [], origins: ['https://claude.ai/*'] }, WebExtensionPolicy.getByID(id).extension).then(() => done())`, addon)
+    await driver.setContext(firefox.Context.CONTENT)
+    // It takes a moment until every part of Firefox knows.
+    assert.equal(await until(async () => {
+      await driver.get(server.url)
+      await new Promise(done => setTimeout(done, 1000))
+      return count()
+    }, now => now === 0), 0)
+    const page = await driver.getWindowHandle()
+    await driver.switchTo().newWindow('tab')
+    const settings = await driver.getWindowHandle()
+    await driver.get(POPUP)
+    const shown = () => driver.executeScript("return ['access', 'reload'].filter(id => !document.getElementById(id).hidden).join()")
+    assert.equal(await until(shown, now => now === 'access'), 'access')
+    await driver.findElement(By.id('allow')).click()
+    assert.equal(await until(shown, now => now === 'reload'), 'reload')
+    await driver.switchTo().window(page)
+    await driver.navigate().refresh()
+    assert.equal(await until(count, now => now === 1), 1)
+    await driver.switchTo().window(settings)
+    await driver.navigate().refresh()
+    await new Promise(done => setTimeout(done, 1000))
+    assert.equal(await shown(), '')
+    await driver.close()
+    await driver.switchTo().window(page)
   })
   test('when the extension is removed he goes, and the page still works', async () => {
     await driver.uninstallAddon(addon)

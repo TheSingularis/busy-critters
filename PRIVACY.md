@@ -18,6 +18,8 @@ The extension uses only these parts of it:
 
 It does not keep the text of your messages or of the replies, and does not pass it on. It also looks at the page to find the message box and the stop button, at the line that says what Claude is doing, such as "Running a command" or "4 agents", at the number of working threads that a project's overview shows, and at how much text there is on the page, to know when a reply is being written.
 
+When you open the settings, they check whether the browser allows the extension on claude.ai, and ask each open claude.ai tab whether it has a critter. They look at no other tabs.
+
 The page's console has a command, `busyCritters()`, for reports of problems. It runs only if you type it, and shows kinds of events, names of tools and labels of buttons. It sends nothing.
 
 ## What it stores

@@ -92,6 +92,12 @@ Firefox Developer Edition, Nightly and ESR can keep an unsigned version:
 
 You need a Mac with Xcode. Run `npm ci`, `npm run build` and `bash scripts/safari.sh`. Then open the project in `artifacts/safari` with Xcode, set your team, and run it.
 
+### If your critter does not appear
+
+1. Select the extension's icon.
+2. If there is an **Allow on claude.ai** button, select it, and accept the browser's question.
+3. Reload any open claude.ai tabs.
+
 ## Privacy
 
 The extension reads a copy of the reply stream inside your browser. It uses the event types, the tool names, and whether a message comes from another thread. It never keeps or passes on the text. It makes no network requests. Its only permission is `storage`, for your settings. See [PRIVACY.md](PRIVACY.md).

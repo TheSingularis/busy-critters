@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.5
+
+- If your browser doesn't let Busy Critters onto claude.ai, the settings now say so, and have a button to allow it
+- The settings tell you when an open claude.ai tab needs a reload before your critter can appear
+- The icon is now the black cat's face
+
 ## 0.3.4
 
 - Nothing new in the extension itself. This version is there to check that updates arrive by themselves

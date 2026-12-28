@@ -10,6 +10,8 @@ export const HOST = 'busy-critters'
 /** What the two halves call their messages to each other. Up to 0.2.0 it was `busy-critters`, and that `tap.ts` goes on in open tabs after an update. */
 export const NEWS = 'busy-critters-news'
 export const BACK = 'busy-critters-back-2'
+/** What the settings ask a tab, to know whether it has a critter or needs a reload. */
+export const HERE = 'busy-critters-here'
 
 /** Answers `isAnswered`, for as long as `signal` lets it. */
 export const answer = (signal: AbortSignal): void => window.addEventListener(ASK, event => event.preventDefault(), { signal })

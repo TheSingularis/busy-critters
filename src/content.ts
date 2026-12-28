@@ -3,7 +3,7 @@ import { Brain } from './brain'
 import { become, DEFAULT } from './characters'
 import { Critter } from './critter'
 import type { Settings } from './critter'
-import { answer, BACK, clear, NEWS } from './life'
+import { answer, BACK, clear, HERE, NEWS } from './life'
 import type { News } from './news'
 import { draftIn, places, statusIn, stopIn, threadsAtWork, writingWatch } from './page'
 
@@ -51,6 +51,9 @@ chrome.storage.onChanged.addListener(changes => {
     ;[first, second].forEach(one => one.redraw())
   }
 })
+
+// The settings ask whether anyone is in this tab.
+chrome.runtime?.onMessage.addListener((message, _, answerTo) => { if (message === HERE) answerTo(true) })
 
 const watches = [writingWatch(), writingWatch()]
 const look = (): void => {
