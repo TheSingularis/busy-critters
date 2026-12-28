@@ -14,7 +14,7 @@
     "test:e2e": "npm run build && npm run test:chromium && npm run test:firefox",
     "test:chromium": "node --test test/e2e/chromium.test.mjs",
     "test:firefox": "node --test --test-concurrency=1 test/e2e/firefox.test.mjs test/e2e/android.test.mjs",
-    "test:android": "ANDROID=org.mozilla.firefox node --test test/e2e/android.test.mjs",
+    "test:android": "ANDROID=org.mozilla.firefox node --test --test-force-exit test/e2e/android.test.mjs",
     "lint:firefox": "npx --yes web-ext@10.10.0 lint --source-dir dist/firefox",
     "package": "npm run build && node scripts/package.mjs",
     "sprites": "npm run build && node scripts/sprites.mjs",
