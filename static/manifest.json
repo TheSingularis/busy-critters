@@ -3,7 +3,7 @@
   "name": "Busy Critters",
   "description": "A small animal on the claude.ai message box that acts out what Claude is doing. Unofficial, not made by Anthropic.",
   "permissions": ["storage"],
-  "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" },
+  "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
   "action": { "default_title": "Busy Critters", "default_popup": "popup.html" },
   "content_scripts": [
     { "matches": ["https://claude.ai/*"], "js": ["tap.js"], "run_at": "document_start", "world": "MAIN" },

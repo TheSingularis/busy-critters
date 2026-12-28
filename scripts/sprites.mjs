@@ -1,7 +1,7 @@
 /** Draws the icons, a sprite sheet for every character, and the pictures in the README. Run it after a change to anyone. */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ANIMATIONS, become, CHARACTERS, frame, HEIGHT, inkOf } from '../dist-dev/testing.mjs'
+import { ANIMATIONS, become, CHARACTERS, current, frame, HEIGHT, inkOf } from '../dist-dev/testing.mjs'
 import { fill, picture, png } from './files.mjs'
 import { ROOT } from './lib.mjs'
 
@@ -36,19 +36,61 @@ const WORK = ['command', 'reply', 'code', 'read', 'web']
 save('docs/characters.png', png(Array.from({ length: 60 }, (_, t) => everyone(i => frame(WORK[i % 5], t, i % 5, { act: WORK[i % 5], t }))), 100))
 save('docs/standing.png', png([everyone(() => frame('idle', 5, 0))]))
 
-become(CHARACTERS[0].id)
-const parts = frame('idle', 5, 0)
-const edge = i => [Math.min(...parts.map(part => part[i])), Math.max(...parts.map(part => part[i] + part[i + 2]))]
-const [[x1, x2], [y1, y2]] = [edge(0), edge(1)]
-// The Chrome Web Store wants 16 clear pixels around the art in the largest one.
-for (const [size, clear] of [[16, 0], [48, 2], [128, 16]]) {
+// ---- Icons: a face on a tile, since a whole critter with its tail is too small to see in a toolbar ----
+
+const [FACE, TILE] = ['black', '#f0b040']
+/** The smallest icons, one letter for each pixel, because the real drawing has more detail than fits. A dot is the tile. */
+const INK = { b: '#45434f', i: '#94707f', y: '#f2c744', p: '#1f1e1d', m: '#64616f', n: '#c08090' }
+const SMALL = [
+  '................',
+  '................',
+  '..b..........b..',
+  '..bb........bb..',
+  '..bibb....bbib..',
+  '..bbbbbbbbbbbb..',
+  '..bbbbbbbbbbbb..',
+  '..bypybbbbypyb..',
+  '..bypybbbbypyb..',
+  '..bypybnnbypyb..',
+  '..bbbbmmmmbbbb..',
+  '..bbbbmppmbbbb..',
+  '..bbbbbbbbbbbb..',
+  '...bbbbbbbbbb...',
+  '................',
+  '................',
+]
+const small = scale => {
+  const size = SMALL.length * scale
   const icon = picture(size, size)
-  const scale = (size - clear * 2) / Math.max(x2 - x1, y2 - y1)
-  const [dx, dy] = [(size - (x2 - x1) * scale) / 2 - x1 * scale, (size - (y2 - y1) * scale) / 2 - y1 * scale]
-  parts.forEach(([x, y, w, h, color]) => {
-    const [a, b] = [Math.round(dx + x * scale), Math.round(dy + y * scale)]
-    fill(icon, a, b, Math.max(1, Math.round(dx + (x + w) * scale) - a), Math.max(1, Math.round(dy + (y + h) * scale) - b), inkOf(color))
-  })
-  save(`static/icon${size}.png`, png([icon]))
+  fill(icon, scale, 0, size - 2 * scale, size, TILE)
+  fill(icon, 0, scale, size, size - 2 * scale, TILE)
+  SMALL.forEach((row, y) => [...row].forEach((ink, x) => ink !== '.' && fill(icon, x * scale, y * scale, scale, scale, INK[ink])))
+  return icon
 }
-console.log(`Drew ${CHARACTERS.length} sprite sheets, two pictures and three icons.`)
+/** The real face, on a tile of 32 by 32 of its pixels. Whatever is beside or below the head is cut off, and so is the rim. */
+const face = (scale, clear, isSquare = false) => {
+  become(FACE)
+  const { body, rim, tall } = current()
+  const parts = frame('idle', 5, 0)
+  const [left, high, wide, down] = parts.find(([, , w, h, color]) => w === 24 && h > 10 && inkOf(color) === body)
+  const [top, bottom] = [high - 1 - tall, high + down]
+  const [dx, dy] = [(32 - wide) / 2 - left, (32 - bottom + top) / 2 - top]
+  const size = 32 * scale + 2 * clear
+  const icon = picture(size, size)
+  if (isSquare) fill(icon, 0, 0, size, size, TILE)
+  else [[2, 0], [1, 1], [0, 2]].forEach(([x, y]) => fill(icon, clear + x * scale, clear + y * scale, (32 - 2 * x) * scale, (32 - 2 * y) * scale, TILE))
+  for (const [x, y, w, h, color] of parts) {
+    const [x1, y1, x2, y2] = [Math.max(x, left), Math.max(y, top), Math.min(x + w, left + wide), Math.min(y + h, bottom)]
+    if (x2 <= x1 || y2 <= y1 || inkOf(color) === rim) continue
+    const [a, b] = [Math.round((x1 + dx) * scale), Math.round((y1 + dy) * scale)]
+    fill(icon, clear + a, clear + b, Math.max(1, Math.round((x2 + dx) * scale) - a), Math.max(1, Math.round((y2 + dy) * scale) - b), inkOf(color))
+  }
+  return icon
+}
+save('static/icon16.png', png([small(1)]))
+save('static/icon32.png', png([face(1, 0)]))
+save('static/icon48.png', png([small(3)]))
+// The Chrome Web Store wants 16 clear pixels around the art in this one.
+save('static/icon128.png', png([face(3, 16)]))
+save('store/logo-300.png', png([face(9, 6, true)]))
+console.log(`Drew ${CHARACTERS.length} sprite sheets, two pictures, four icons and the store logo.`)

@@ -1,3 +1,5 @@
+<p align="center"><img src="static/icon128.png" width="128" alt=""></p>
+
 <h1 align="center">Busy Critters</h1>
 
 <p align="center">A small animal on the claude.ai message box that acts out what Claude is doing.</p>
