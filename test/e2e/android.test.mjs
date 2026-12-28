@@ -47,7 +47,11 @@ before(async () => {
     await resize(WIDTH, HEIGHT)
   }
   await go()
-  if (android) await toFront('after the start')
+  if (!android) return
+  // The home screen may come by itself, and then only now and then. So it always does, and Firefox has to get past it.
+  adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
+  await until(isFront, now => !now, 5000)
+  await toFront('after the start')
 })
 after(() => browser?.close())
 
@@ -57,7 +61,8 @@ const isFront = () => front().includes(`${android}/`)
 const toFront = async when => {
   if (await until(isFront, Boolean, 2000)) return
   console.log(`Firefox was not in front ${when}: ${front()}`)
-  adb('shell', 'am', 'start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-p', android)
+  // As a tap on its icon would. `am start` finds no app by its name alone, only by the name of its activity too.
+  adb('shell', 'monkey', '-p', android, '-c', 'android.intent.category.LAUNCHER', '1')
   assert.ok(await until(isFront, Boolean, 10_000), `Firefox comes to the front. There now: ${front()}`)
 }
 
