@@ -185,7 +185,7 @@ describe('in Chromium', { timeout: 120_000 }, () => {
     assert.equal(await until(isThere(body), Boolean), true)
     await settings(async popup => assert.equal(await until(() => popup.locator(`input[value="${who}"]`).isChecked(), Boolean), true))
   })
-  test('the settings offer to allow the site only while the browser keeps it back', async () => {
+  test('the settings offer to allow the site only while the browser keeps it back, and then ask for a reload', async () => {
     const shown = popup => popup.locator('.notice:visible').evaluateAll(all => all.map(one => one.id).join())
     const extensions = await browser.newPage()
     await extensions.goto('chrome://extensions')
@@ -197,6 +197,19 @@ describe('in Chromium', { timeout: 120_000 }, () => {
       assert.equal(await until(() => shown(popup), now => now === 'access'), 'access')
       await access('ON_ALL_SITES')
       assert.equal(await until(() => shown(popup), now => now !== 'access'), '')
+    })
+    // A tab that was loaded without the access has nobody in it until it is loaded again.
+    await access('ON_CLICK')
+    await page.reload()
+    await wait(1000)
+    assert.equal(await page.locator('busy-critters').count(), 0)
+    await access('ON_ALL_SITES')
+    await settings(async popup => assert.equal(await until(() => shown(popup), now => now === 'reload'), 'reload'))
+    await page.reload()
+    await until(place, found => found !== null)
+    await settings(async popup => {
+      await wait(500)
+      assert.equal(await shown(popup), '')
     })
     await extensions.close()
   })
