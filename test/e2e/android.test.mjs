@@ -135,7 +135,8 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
   })
   if (android) for (const [query, how] of [['', 'lies over the page'], ['?resizes', 'makes the page smaller']]) test(`with the keyboard up he is on the message box, when it ${how}`, async () => {
     const isUp = () => /mInputShown=true/.test(adb('shell', 'dumpsys', 'input_method'))
-    const away = async () => { if (isUp()) adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); return until(isUp, now => !now, 15_000) }
+    // It may be on its way out already, from the test before. The key would then leave Firefox instead.
+    const away = async () => { if (await until(isUp, now => !now, 3000)) adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); return until(isUp, now => !now, 15_000) }
     await away()
     await go(query)
     // A page that opens just after a keyboard went can still be as small as with it, for a moment.
