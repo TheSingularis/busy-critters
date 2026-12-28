@@ -2,7 +2,7 @@
 
 ## 0.3.3
 
-- The settings show the version, and have a link to the project on GitHub
+- The settings show the version, and have links to the project on GitHub and to Ko-fi
 
 ## 0.3.2
 

@@ -171,11 +171,13 @@ describe('in Chromium', { timeout: 120_000 }, () => {
       assert.equal(new Set(pictures).size, CHARACTERS.length)
     })
   })
-  test('the settings say which version it is, and link to the source', async () => {
+  test('the settings say which version it is, and link to the source and to Ko-fi', async () => {
     await settings(async popup => {
-      assert.equal(await popup.locator('#version').innerText(), `Version ${VERSION}`)
-      const link = popup.getByRole('link', { name: 'GitHub' })
-      assert.deepEqual([await link.getAttribute('href'), await link.getAttribute('target')], ['https://github.com/TheSingularis/busy-critters', '_blank'])
+      assert.equal(await popup.locator('#version').innerText(), `v${VERSION}`)
+      for (const [name, address] of [['GitHub', 'https://github.com/TheSingularis/busy-critters'], ['Ko-fi', 'https://ko-fi.com/thesingularis']]) {
+        const link = popup.getByRole('link', { name })
+        assert.deepEqual([await link.getAttribute('href'), await link.getAttribute('target')], [address, '_blank'])
+      }
     })
   })
   for (const { id: who, name, body } of [...CHARACTERS].reverse()) test(`he becomes the ${name.toLowerCase()} at once, and it is kept`, async () => {
