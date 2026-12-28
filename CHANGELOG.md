@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.4
+
+- Nothing new in the extension itself. This version is there to check that updates arrive by themselves
+
 ## 0.3.3
 
 - A thread has its helper as soon as it is started, not only once it says something
