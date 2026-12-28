@@ -4,6 +4,7 @@
 
 - A thread has its helper as soon as it is started, not only once it says something
 - If the overview lists more working threads than your critter was told of, the others have helpers too (in English only)
+- The settings show the version, and have links to the project on GitHub and to Ko-fi
 
 ## 0.3.2
 
