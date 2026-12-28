@@ -18,6 +18,8 @@ const BUILD = '__BUILD__'
 const PATH = /\/(retry_)?completion$/
 /** Threads whose streams are read at once. The page may have let go of an older one without a word. */
 const MOST_THREADS = 6
+/** When this file started. Long after the page did, it has missed what was going on. */
+const began = performance.now()
 let last = 0
 const readers = new Map<number, ReadableStreamDefaultReader<Uint8Array>>()
 const life = new AbortController()
@@ -90,6 +92,13 @@ const kindOf = (event: any): string => {
   const names = [event?.type ?? event?.event_type, event?.subtype, inner?.type, inner?.subtype].filter(name => typeof name === 'string' && /^[\w.:-]{1,60}$/.test(name))
 
   return names.length > 0 ? names.join(' ') : `{${Object.keys(event ?? {}).filter(key => /^[a-z_]{1,40}$/i.test(key)).slice(0, 8).join()}}`
+}
+/** Whatever a note has on agents or tasks, by its shape. */
+const agentsIn = (value: unknown, path = '', depth = 0): string => {
+  if (typeof value !== 'object' || value === null || depth > 4) return ''
+  if (Array.isArray(value)) return value.slice(0, 1).map(one => agentsIn(one, `${path}[]`, depth + 1)).join('')
+
+  return Object.entries(value).map(([key, one]) => (/^author_|^referenced_/.test(key) || !/^[a-z_]{1,40}$/i.test(key) ? '' : /agent|task/i.test(key) ? ` ${path}${key}:${shapeOf(one, key)}` : agentsIn(one, `${path}${key}.`, depth + 1))).join('')
 }
 /** A project's note: its name, whose it is, and what its tools look like. */
 const noteOf = (event: any): string => {
@@ -183,6 +192,8 @@ const follow = async (id: number, url: URL, copy: Response, isKnown: boolean): P
         if (!CHANNEL.test(url.pathname)) note('stream', url, name + kindOf(event))
         else {
           note('stream', url, name.trim() + noteOf(event))
+          const agents = agentsIn(event)
+          if (agents !== '') note('agents', url, `${name.trim()}${agents}`.slice(0, 500))
           const project = projectAt(url)
           if (thread === undefined) {
             thread = project
@@ -255,6 +266,9 @@ replace('fetch', theirs => new Proxy(theirs, {
         response => {
           if (signal.aborted) return response
           try {
+            const kind = response.headers.get('content-type')?.split(';')[0] ?? 'nothing'
+            // Those are how the page may get its news. The rest is of no use in a report.
+            if (!/^(text\/(html|css|javascript|plain)|application\/json|image\/|font\/)/.test(kind)) note(`fetch ${method}`, url, kind)
             if (response.headers.get('content-type')?.includes('event-stream') === true) void follow(id, url, response.clone(), isKnown)
             else if (isKnown) tell({ k: 'end', id, how: response.status === 429 ? 'limit' : response.ok ? 'done' : 'error' })
           } catch {
@@ -341,7 +355,7 @@ const report = (): string => {
   const input = [...document.querySelectorAll('[contenteditable="true"], textarea')].at(-1)
   const buttons = [...(input?.closest('form, fieldset') ?? input?.parentElement?.parentElement?.parentElement?.parentElement)?.querySelectorAll('button') ?? []]
 
-  return JSON.stringify({ build: BUILD, page: plain(location.pathname), thread: threadHere() !== undefined, critters: hosts.map(({ dataset: { act, stop } }) => [act, stop]), mains: [...document.querySelectorAll('main')].map(one => one.contains(input ?? null)), marked: document.querySelectorAll('[data-is-streaming]').length, buttons: buttons.map(one => [one.getAttribute('aria-label'), one.dataset.testid]), told, seen: Object.fromEntries(seen) }, null, 1)
+  return JSON.stringify({ build: BUILD, began: Math.round(began / 1000), page: plain(location.pathname), thread: threadHere() !== undefined, critters: hosts.map(({ dataset: { act, stop, helpers } }) => [act, stop, helpers]), mains: [...document.querySelectorAll('main')].map(one => one.contains(input ?? null)), marked: document.querySelectorAll('[data-is-streaming]').length, buttons: buttons.map(one => [one.getAttribute('aria-label'), one.dataset.testid]), told, seen: Object.fromEntries(seen) }, null, 1)
 }
 
 /** Leaves the page as it was. */

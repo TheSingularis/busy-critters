@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.2
+
+- Each subagent has a small helper until it is done, in ordinary chats, project chats and threads
+- Ordinary chats show the right scenes again. claude.ai changed how they get their news, so your critter now goes by the page's own status line there. A step that is over in a moment gets a short scene too
+- In a project, a working thread has its helper even if the tab isn't told of it, while the overview is open
+- In ordinary chats, the scenes and the subagents' helpers need claude.ai in English. So does the helper that comes from the overview
+
 ## 0.3.1
 
 - A helper stays for as long as its thread works, also while the thread only thinks

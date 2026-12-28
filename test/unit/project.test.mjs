@@ -48,6 +48,54 @@ describe('a project', () => {
     hear(uses(null, one('b', 'Bash', true), one('c', 'WebSearch', true)))
     assert.equal(brain.now().act, 'think')
   })
+  describe('agents of its own', () => {
+    /** As the real page tells of them: the call is over at once, only the last three tools are listed, and the agents' own are among them. */
+    const at = s => new Date(NOW + s * 1000).toISOString()
+    const one = (id, name, from, to) => ({ id, name, input: {}, status: to === undefined ? 'running' : 'completed', started_at: at(from), ...(to !== undefined && { ended_at: at(to) }) })
+    const run = (root, count) => Array.from({ length: count }, (_, i) => [uses(root, ...last3(i, one(`a${i}`, 'Agent', i))), uses(root, ...last3(i, one(`a${i}`, 'Agent', i, i + 0.4)))]).flat()
+    const last3 = (i, now) => [...Array.from({ length: i }, (_, j) => one(`a${j}`, 'Agent', j, j + 0.4)), now].slice(-3)
+    test('each has a helper until it hands back', () => {
+      const { brain, hear } = play()
+      hear(starts(null), ...run(null, 4))
+      assert.deepEqual(brain.now().helpers, [0, 1, 2, 3])
+      hear(uses(null, one('b', 'Bash', 9)), uses(null, one('b', 'Bash', 9, 20), one('h1', 'SubagentHandback', 20)))
+      assert.deepEqual(brain.now().helpers, [1, 2, 3])
+      hear(uses(null, one('h1', 'SubagentHandback', 20, 21), one('h2', 'SubagentHandback', 21, 21.1)))
+      assert.deepEqual(brain.now().helpers, [2, 3])
+      hear(stops(null))
+      assert.deepEqual([brain.now().act, brain.now().helpers], ['done', []])
+    })
+    test('one that he waits for has its helper until its call is over', () => {
+      const { brain, hear } = play()
+      hear(starts(null), uses(null, one('a', 'Agent', 0)))
+      assert.deepEqual([brain.now().act, brain.now().helpers], ['team', [0]])
+      hear(uses(null, one('a', 'Agent', 0, 60)))
+      assert.deepEqual(brain.now().helpers, [])
+    })
+    test('one that never got going has none', () => {
+      const { brain, hear } = play()
+      hear(starts(null), uses(null, one('a', 'Agent', 0)), uses(null, { ...one('a', 'Agent', 0, 1), status: 'failed' }))
+      assert.deepEqual(brain.now().helpers, [])
+    })
+    test('one that is still running as others push it off the list keeps it', () => {
+      const { brain, hear } = play()
+      hear(starts(null), uses(null, one('a', 'Agent', 0)), uses(null, one('b', 'Read', 1), one('c', 'Read', 1), one('d', 'Read', 1)))
+      assert.deepEqual(brain.now().helpers, [0])
+    })
+    test('those of a thread are seen where it is open, and not in the chat', () => {
+      const { page, project, brain, hear } = play()
+      hear(starts('cmsg_1'), ...run('cmsg_1', 3))
+      assert.deepEqual(brain.now().helpers, [0])
+      page.here = 'cmsg_1'
+      project.look()
+      assert.equal(brain.now().helpers.length, 3)
+      page.here = undefined
+      project.look()
+      assert.equal(brain.now().helpers.length, 1)
+      hear(stops('cmsg_1'))
+      assert.deepEqual(brain.now().helpers, [])
+    })
+  })
   test('a list that keeps what is over', () => {
     const { brain, hear } = play()
     hear(starts(null), uses(null, use('a', 'Read')), uses(null, use('a', 'Read'), use('b', 'mcp__hearthbot__message_thread')))

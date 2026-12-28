@@ -9,6 +9,12 @@ const SURE = 1200
 const HIDDEN = 120_000
 const KEPT = 24
 const LETTERS_KEPT = 8
+/** How long the page may say nothing of agents that it has shown, in milliseconds. */
+const UNSEEN = 10_000
+/** What the page says that Claude does may be over in no time. It is shown for this long, in milliseconds. */
+const GLIMPSE = 2000
+/** The page may list a thread as at work a little before or after the stream tells of it, in milliseconds. */
+const LISTED = 3000
 
 export class Brain {
   private act: Act = 'idle'
@@ -32,6 +38,19 @@ export class Brain {
   private sending = new Map<string, string | undefined>()
   private hasLetter = false
   private isCompacted: boolean | undefined
+  /** The helpers that are only known from the page's own list of agents. */
+  private sights: string[] = []
+  /** The same for a project's threads, and since when the page has listed more than there are. */
+  private crew: string[] = []
+  private listedAt: number | undefined
+  private sighted = 0
+  private sightedAt = 0
+  /** What the page itself says that Claude does. */
+  private sight: Act | undefined
+  /** What was shown of that in this answer, what the page last said was over, and what is shown now, and until when. */
+  private shown = new Set<Act>()
+  private wasOver: Act[] = []
+  private glimpsed: { act: Act; until: number } | undefined
   /** The page's own signs, for when there is no stream to follow, such as after a reload. */
   private isByPage = false
   private sawStop = false
@@ -65,7 +84,7 @@ export class Brain {
   }
   private think(): void {
     const acts = [...this.running.values()]
-    this.show(acts.findLast(act => act !== 'team') ?? acts.at(-1) ?? (this.isAtDesk ? 'think' : 'ponder'))
+    this.show(acts.findLast(act => act !== 'team') ?? acts.at(-1) ?? (this.isByPage && this.sight !== 'think' ? this.sight : undefined) ?? (this.sights.length > 0 && this.sight === undefined ? 'team' : this.isAtDesk ? 'think' : 'ponder'))
   }
   private begin(): void {
     // Another request right after the last one carries on with it, at the same computer.
@@ -79,6 +98,10 @@ export class Brain {
   private finish(act: Act, how?: Cut): void {
     this.running.clear()
     this.sending.clear()
+    this.sights = []
+    this.sight = undefined
+    this.shown.clear()
+    this.glimpsed = undefined
     // Those in the background go on without him.
     const goOn = new Set(this.left.values())
     for (const [call, id] of this.helpers) {
@@ -193,6 +216,61 @@ export class Brain {
     return true
   }
 
+  /**
+   * What the page itself shows: how many agents are at work, which only counts while no other helper is known of, and what
+   * Claude does, which only counts while no stream is heard. The page may also only say it once it is `over`.
+   */
+  see(seen: number, said?: Act, over: Act[] = []): void {
+    const { sights, helpers } = this
+    const act = this.glimpse(said, over)
+    if (seen > 0) this.sightedAt = this.at
+    // Agents go on in the background while Claude writes, and the page says nothing of them until he is done.
+    const count = seen === 0 && this.isByPage && this.at - this.sightedAt < UNSEEN ? sights.length : seen
+    const isNew = act !== this.sight
+    this.sight = act
+    const wanted = helpers.size > sights.length + this.crew.length ? 0 : count
+    if (wanted === sights.length) {
+      if (isNew && this.isByPage && (act !== undefined || this.act !== 'reply')) this.think()
+      return
+    }
+    while (sights.length < wanted) {
+      const call = `sight ${this.sighted++}`
+      sights.push(call)
+      this.join(call)
+    }
+    for (const call of sights.splice(wanted)) helpers.delete(call)
+    ;(act !== undefined || this.act !== 'reply') && (this.isByPage || (this.open.size > 0 && /^(think|ponder|team)$/.test(this.act))) ? this.think() : this.tell(this.now())
+  }
+  /** How many threads the page itself lists as at work. They only count while no other helper is known of. */
+  seeThreads(count: number, at: number): void {
+    const { crew, helpers, sights } = this
+    const wanted = helpers.size > crew.length + sights.length ? 0 : count
+    if (wanted <= crew.length) this.listedAt = undefined
+    else this.listedAt ??= at
+    if (this.listedAt !== undefined && at - this.listedAt >= LISTED) {
+      while (crew.length < wanted) {
+        const task = `listed ${this.sighted++}`
+        crew.push(task)
+        this.hear({ k: 'left', id: 0, task, what: 'agent' })
+      }
+    }
+    for (const task of crew.splice(wanted)) this.hear({ k: 'ended', id: 0, task, how: 'completed' })
+  }
+  /** What to show of what the page says. Something short, or that was missed, gets its time. */
+  private glimpse(said: Act | undefined, over: Act[]): Act | undefined {
+    const { shown, wasOver, at } = this
+    const isWork = (act: Act | undefined): act is Act => act !== undefined && !/^(think|team|reply)$/.test(act)
+    const missed = this.isByPage ? over.find(act => !wasOver.includes(act) && !shown.has(act)) : undefined
+    this.wasOver = over
+    const next = isWork(said) ? said : missed
+    if (next !== undefined) {
+      if (next !== this.glimpsed?.act || missed !== undefined) this.glimpsed = { act: next, until: at + GLIMPSE }
+      shown.add(next)
+    }
+    if (this.glimpsed !== undefined && at >= this.glimpsed.until && next === undefined) this.glimpsed = undefined
+
+    return isWork(said) ? said : (this.glimpsed?.act ?? said)
+  }
   /** Whether an answer is going on, as far as he knows. */
   isAtWork(): boolean {
     return this.open.size > 0 || this.isByPage
@@ -239,7 +317,9 @@ export class Brain {
         this.isByPage = true
         this.begin()
       }
-      if (isWriting !== (this.act === 'reply')) isWriting ? this.show('reply') : this.think()
+      // Where the page says what Claude does, that counts for more than words that come or a sign that they do.
+      const isReply = this.sight === undefined ? isWriting : this.sight === 'reply'
+      if (isReply !== (this.act === 'reply')) isReply ? this.show('reply') : this.think()
     } else if (!isBusy && this.isByPage && (draft === 0 || isSure)) this.finish('done')
     return []
   }

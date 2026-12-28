@@ -1,10 +1,16 @@
 /** Finds what is needed of claude.ai's page: its message boxes, its stop button, and whether an answer is being written. */
+import type { Act } from 'upstream-types'
+import { actIn, overIn } from './acts'
+
 /** All that this relies on in claude.ai's page. When the site changes, look here first. */
 const PAGE = {
   input: ['[data-testid="chat-input"]', 'div.ProseMirror[contenteditable="true"]'],
   stop: ['[data-testid="chat-input-stop"]', 'button[aria-label="Stop response"]'],
   /** What a stop button in the message box may be called, where it is none of those. The microphone has one too. */
   stops: /^(stop|interrupt)\b(?!.*(record|dictat|listen|voice|mic))/i,
+  /** The line that says what Claude is at, and the part of it that is read out. */
+  status: '[data-testid="TurnStatus"]',
+  says: '[role="status"], [data-testid="status"]',
   writing: '[data-is-streaming="true"]',
 }
 
@@ -72,7 +78,42 @@ export const stopIn = ({ box, panel }: Place): 'name' | 'label' | 'shape' | unde
   return buttons.some(one => !/record|dictat|listen|voice|mic/i.test(one.getAttribute('aria-label') ?? '') && [...one.querySelectorAll('svg')].some(isSquare)) ? 'shape' : undefined
 }
 
+/** What the line above an answer in progress says, for when nothing else tells. In English only. */
+export type Status = { act: Act | undefined; agents: number; over: Act[] }
+const AGENT = /^Running an agent$/
+const AGENTS = /^(?:Running )?(\d+) agents$/
+const MOST_AGENTS = 20
+export const statusIn = ({ panel }: Place): Status => {
+  const line = [...panel.querySelectorAll(PAGE.status)].at(-1)
+  const said = line?.querySelector(PAGE.says)?.textContent?.trim() ?? ''
+  const act = actIn(said)
+  if (line === undefined) return { act, agents: 0, over: [] }
+  // The agents are listed under the line, if the list is open. Only the innermost elements count, and not what is only read out.
+  const words = [...(line.parentElement ?? line).querySelectorAll('*')].filter(one => one.childElementCount === 0 && one.closest(PAGE.says) === null).map(one => one.textContent?.trim() ?? '')
+  const count = Math.max(0, ...[said, ...words].map(one => Number(AGENTS.exec(one)?.[1] ?? 0)))
+  // The line itself says so as well.
+  const listed = words.filter(one => AGENT.test(one)).length - 1
+
+  return { act, over: overIn(said), agents: Math.min(MOST_AGENTS, count > 0 ? count : listed > 0 ? listed : act === 'team' ? 1 : 0) }
+}
 const TYPED = '[contenteditable="true"], textarea'
+/** `Working · 2`, as the overview beside a project's chat heads its list of threads. In English only. */
+const WORKING = /^Working\s*·?\s*(\d+)$/
+/** How many threads a project's page itself lists as at work, for when nothing else tells. An open thread has a critter of its own. */
+export const threadsAtWork = (): number => {
+  if (!/\/project\//.test(location.pathname) || /\bcmsg_/.test(location.href)) return 0
+  const found = document.evaluate('//body//text()[starts-with(normalize-space(), "Working")]', document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE)
+  for (let i = 0; i < found.snapshotLength; i++) {
+    // The number may be in an element of its own, next to the word or a little further out. What someone wrote is no heading.
+    let one = found.snapshotItem(i)?.parentElement
+    if (one == null || one.closest(`article, ${TYPED}`) !== null) continue
+    for (let up = 0; up < 3 && one != null; up++, one = one.parentElement) {
+      const count = WORKING.exec(one.textContent?.trim() ?? '')?.[1]
+      if (count !== undefined && isShown(one)) return Math.min(MOST_AGENTS, Number(count))
+    }
+  }
+  return 0
+}
 /** How much is typed in a message box. */
 export const draftIn = ({ box }: Place): number => [...box.querySelectorAll(TYPED), box].reduce((sum, one) => sum + (one instanceof HTMLTextAreaElement ? one.value.length : one.matches(TYPED) ? (one.textContent?.trim().length ?? 0) : 0), 0)
 /** A reply adds this many letters to the page between two looks, twice in a row, and may rest for so long, in milliseconds. */

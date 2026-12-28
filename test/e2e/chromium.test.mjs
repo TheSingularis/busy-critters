@@ -113,6 +113,26 @@ describe('in Chromium', { timeout: 120_000 }, () => {
     const acts = await until(() => page.evaluate(() => window.acts), now => now.includes('done'), 12_000)
     assert.deepEqual(acts, ['ponder', 'reply', 'done'])
   })
+  test('he goes by what the page says, when nothing else tells', async () => {
+    const other = await browser.newPage()
+    await other.goto(server.url)
+    const act = is => until(() => other.evaluate(() => document.querySelector('busy-critters')?.dataset.act), now => now === is)
+    assert.equal(await act('idle'), 'idle')
+    await other.evaluate(() => { status('Thinking'); document.querySelector('#go').dataset.testid = 'chat-input-stop' })
+    assert.equal(await act('ponder'), 'ponder')
+    // The sign that words come stays on, as it does on the real page.
+    await other.evaluate(() => { const sign = document.createElement('i'); sign.dataset.isStreaming = 'true'; document.body.append(sign); status('Ran a command') })
+    assert.equal(await act('reply'), 'reply')
+    for (const [said, is, agents, listed] of [['Running a command', 'command'], ['Searching the web', 'web'], ['Running an agent', 'team'], ['Running an agent', 'team', undefined, 2], ['Running 3 agents', 'team'], ['Running an agent', 'team', 4]]) {
+      await other.evaluate(all => status(...all), [said, agents, listed])
+      assert.equal(await act(is), is)
+      const helpers = is === 'team' ? agents ?? listed ?? Number(/\d/.exec(said) ?? 1) : 0
+      assert.equal(await until(() => other.evaluate(() => Number(document.querySelector('busy-critters').dataset.helpers)), now => now === helpers), helpers)
+    }
+    await other.evaluate(() => { document.querySelector('#go').dataset.testid = 'chat-input-send' })
+    assert.equal(await act('done'), 'done')
+    await other.close()
+  })
   test('he goes on while someone types, though the stop button is hidden and the typed words grow', async () => {
     const type = async () => {
       await until(() => page.evaluate(() => window.acts), now => now.includes('reply'))
@@ -190,6 +210,21 @@ describe('in Chromium', { timeout: 120_000 }, () => {
     assert.equal(await until(act, now => now === 'team'), 'team')
     await wait(3000)
     assert.equal(await act(), 'team')
+    await other.close()
+  })
+  test('in a tab that does not hear of a working thread, the list on the page is enough for a helper', async () => {
+    const other = await browser.newPage()
+    await other.goto(server.url)
+    const helpers = is => until(() => other.evaluate(() => Number(document.querySelector('busy-critters')?.dataset.helpers ?? 0)), now => now === is, 8000)
+    await other.evaluate(() => {
+      history.replaceState(null, '', '/code/project/chan_quiet1')
+      document.body.insertAdjacentHTML('beforeend', '<article>Working · 7</article><section id="overview"><button><span>Working</span><span> · </span><span id="many">2</span></button></section>')
+    })
+    assert.equal(await helpers(2), 2)
+    await other.evaluate(() => { document.querySelector('#many').textContent = '1' })
+    assert.equal(await helpers(1), 1)
+    await other.evaluate(() => document.querySelector('#overview').remove())
+    assert.equal(await helpers(0), 0)
     await other.close()
   })
   test('a page without a message box stays as it is', async () => {
