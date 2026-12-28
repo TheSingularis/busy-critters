@@ -16,7 +16,7 @@ The extension uses only these parts of it:
 - whether a message comes from another thread. To know this, it looks at how the message begins
 - whether a reply finished, stopped or failed
 
-It does not keep the text of your messages or of the replies, and does not pass it on. It also looks at the page to find the message box and the stop button, at the line that says what Claude is doing, such as "Running a command" or "4 agents", and at how much text there is on the page, to know when a reply is being written.
+It does not keep the text of your messages or of the replies, and does not pass it on. It also looks at the page to find the message box and the stop button, at the line that says what Claude is doing, such as "Running a command" or "4 agents", at the number of working threads that a project's overview shows, and at how much text there is on the page, to know when a reply is being written.
 
 The page's console has a command, `busyCritters()`, for reports of problems. It runs only if you type it, and shows kinds of events, names of tools and labels of buttons. It sends nothing.
 

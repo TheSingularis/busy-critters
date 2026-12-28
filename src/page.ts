@@ -97,6 +97,23 @@ export const statusIn = ({ panel }: Place): Status => {
   return { act, over: overIn(said), agents: Math.min(MOST_AGENTS, count > 0 ? count : listed > 0 ? listed : act === 'team' ? 1 : 0) }
 }
 const TYPED = '[contenteditable="true"], textarea'
+/** `Working · 2`, as the overview beside a project's chat heads its list of threads. In English only. */
+const WORKING = /^Working\s*·?\s*(\d+)$/
+/** How many threads a project's page itself lists as at work, for when nothing else tells. An open thread has a critter of its own. */
+export const threadsAtWork = (): number => {
+  if (!/\/project\//.test(location.pathname) || /\bcmsg_/.test(location.href)) return 0
+  const found = document.evaluate('//body//text()[starts-with(normalize-space(), "Working")]', document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE)
+  for (let i = 0; i < found.snapshotLength; i++) {
+    // The number may be in an element of its own, next to the word or a little further out. What someone wrote is no heading.
+    let one = found.snapshotItem(i)?.parentElement
+    if (one == null || one.closest(`article, ${TYPED}`) !== null) continue
+    for (let up = 0; up < 3 && one != null; up++, one = one.parentElement) {
+      const count = WORKING.exec(one.textContent?.trim() ?? '')?.[1]
+      if (count !== undefined && isShown(one)) return Math.min(MOST_AGENTS, Number(count))
+    }
+  }
+  return 0
+}
 /** How much is typed in a message box. */
 export const draftIn = ({ box }: Place): number => [...box.querySelectorAll(TYPED), box].reduce((sum, one) => sum + (one instanceof HTMLTextAreaElement ? one.value.length : one.matches(TYPED) ? (one.textContent?.trim().length ?? 0) : 0), 0)
 /** A reply adds this many letters to the page between two looks, twice in a row, and may rest for so long, in milliseconds. */

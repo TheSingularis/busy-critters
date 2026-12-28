@@ -13,6 +13,8 @@ const LETTERS_KEPT = 8
 const UNSEEN = 10_000
 /** What the page says that Claude does may be over in no time. It is shown for this long, in milliseconds. */
 const GLIMPSE = 2000
+/** The page may list a thread as at work a little before or after the stream tells of it, in milliseconds. */
+const LISTED = 3000
 
 export class Brain {
   private act: Act = 'idle'
@@ -38,6 +40,9 @@ export class Brain {
   private isCompacted: boolean | undefined
   /** The helpers that are only known from the page's own list of agents. */
   private sights: string[] = []
+  /** The same for a project's threads, and since when the page has listed more than there are. */
+  private crew: string[] = []
+  private listedAt: number | undefined
   private sighted = 0
   private sightedAt = 0
   /** What the page itself says that Claude does. */
@@ -223,7 +228,7 @@ export class Brain {
     const count = seen === 0 && this.isByPage && this.at - this.sightedAt < UNSEEN ? sights.length : seen
     const isNew = act !== this.sight
     this.sight = act
-    const wanted = helpers.size > sights.length ? 0 : count
+    const wanted = helpers.size > sights.length + this.crew.length ? 0 : count
     if (wanted === sights.length) {
       if (isNew && this.isByPage && (act !== undefined || this.act !== 'reply')) this.think()
       return
@@ -235,6 +240,21 @@ export class Brain {
     }
     for (const call of sights.splice(wanted)) helpers.delete(call)
     ;(act !== undefined || this.act !== 'reply') && (this.isByPage || (this.open.size > 0 && /^(think|ponder|team)$/.test(this.act))) ? this.think() : this.tell(this.now())
+  }
+  /** How many threads the page itself lists as at work. They only count while no other helper is known of. */
+  seeThreads(count: number, at: number): void {
+    const { crew, helpers, sights } = this
+    const wanted = helpers.size > crew.length + sights.length ? 0 : count
+    if (wanted <= crew.length) this.listedAt = undefined
+    else this.listedAt ??= at
+    if (this.listedAt !== undefined && at - this.listedAt >= LISTED) {
+      while (crew.length < wanted) {
+        const task = `listed ${this.sighted++}`
+        crew.push(task)
+        this.hear({ k: 'left', id: 0, task, what: 'agent' })
+      }
+    }
+    for (const task of crew.splice(wanted)) this.hear({ k: 'ended', id: 0, task, how: 'completed' })
   }
   /** What to show of what the page says. Something short, or that was missed, gets its time. */
   private glimpse(said: Act | undefined, over: Act[]): Act | undefined {

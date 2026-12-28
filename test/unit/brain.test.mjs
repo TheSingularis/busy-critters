@@ -209,6 +209,29 @@ describe('going by the page', () => {
     brain.see(0)
     assert.deepEqual([brain.now().helpers, acts.at(-1)], [[], 'done'])
   })
+  test('the threads that the page lists as at work are helpers, while the stream tells of none', () => {
+    const { brain, acts, hear } = play()
+    const helpers = () => brain.now().helpers.length
+    for (const at of [0, 2000]) brain.seeThreads(2, at)
+    assert.equal(helpers(), 0)
+    brain.seeThreads(2, 3000)
+    assert.deepEqual([helpers(), acts.at(-1)], [2, 'team'])
+    // They stay while he answers, and after.
+    for (const at of [4000, 5300]) brain.look(true, false, at)
+    brain.seeThreads(2, 5300)
+    for (const at of [6000, 7300]) brain.look(false, false, at)
+    assert.deepEqual([helpers(), acts.at(-1)], [2, 'team'])
+    brain.seeThreads(1, 8000)
+    assert.equal(helpers(), 1)
+    // The stream knows better.
+    hear({ k: 'left', task: 'thread', what: 'agent' })
+    brain.seeThreads(1, 8400)
+    assert.equal(helpers(), 1)
+    hear({ k: 'ended', task: 'thread', how: 'completed' })
+    brain.seeThreads(1, 8800)
+    brain.seeThreads(0, 9200)
+    assert.equal(helpers(), 0)
+  })
   test('the page says itself what Claude does, when nothing else tells', () => {
     const { brain, acts } = play()
     for (const [said, at] of [['Thinking', 0], ['Thinking', 1300], ['Running a command', 1700], ['Running a command', 2100], ['Searching the web', 2500], ['Running an agent', 2900], ['Running an agent', 4600], ['Running an agent', 5000], ['Still thinking', 5400]]) {

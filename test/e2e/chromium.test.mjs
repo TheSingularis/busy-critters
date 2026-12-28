@@ -212,6 +212,21 @@ describe('in Chromium', { timeout: 120_000 }, () => {
     assert.equal(await act(), 'team')
     await other.close()
   })
+  test('in a tab that does not hear of a working thread, the list on the page is enough for a helper', async () => {
+    const other = await browser.newPage()
+    await other.goto(server.url)
+    const helpers = is => until(() => other.evaluate(() => Number(document.querySelector('busy-critters')?.dataset.helpers ?? 0)), now => now === is, 8000)
+    await other.evaluate(() => {
+      history.replaceState(null, '', '/code/project/chan_quiet1')
+      document.body.insertAdjacentHTML('beforeend', '<article>Working · 7</article><section id="overview"><button><span>Working</span><span> · </span><span id="many">2</span></button></section>')
+    })
+    assert.equal(await helpers(2), 2)
+    await other.evaluate(() => { document.querySelector('#many').textContent = '1' })
+    assert.equal(await helpers(1), 1)
+    await other.evaluate(() => document.querySelector('#overview').remove())
+    assert.equal(await helpers(0), 0)
+    await other.close()
+  })
   test('a page without a message box stays as it is', async () => {
     const other = await browser.newPage()
     await other.goto(server.url.replace('new', 'bare'))
