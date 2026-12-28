@@ -25,7 +25,7 @@ describe('every build', () => {
   test('asks for storage and claude.ai, and nothing else', () => {
     for (const target of Object.keys(TARGETS)) {
       const { permissions, host_permissions, optional_permissions, background, content_scripts } = manifestOf(target)
-      assert.deepEqual([permissions, host_permissions, optional_permissions, background], [['storage'], undefined, undefined, undefined])
+      assert.deepEqual([permissions, host_permissions, optional_permissions, background], [['storage'], target === 'chromium' ? ['https://claude.ai/*'] : undefined, undefined, undefined])
       assert.deepEqual([...new Set(content_scripts.flatMap(({ matches }) => matches))], ['https://claude.ai/*'])
     }
   })

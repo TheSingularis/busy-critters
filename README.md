@@ -100,7 +100,7 @@ You need a Mac with Xcode. Run `npm ci`, `npm run build` and `bash scripts/safar
 
 ## Privacy
 
-The extension reads a copy of the reply stream inside your browser. It uses the event types, the tool names, and whether a message comes from another thread. It never keeps or passes on the text. It makes no network requests. Its only permission is `storage`, for your settings. See [PRIVACY.md](PRIVACY.md).
+The extension reads a copy of the reply stream inside your browser. It uses the event types, the tool names, and whether a message comes from another thread. It never keeps or passes on the text. It makes no network requests. Its only permissions are `storage`, for your settings, and access to claude.ai. See [PRIVACY.md](PRIVACY.md).
 
 ## Development
 
