@@ -211,7 +211,7 @@ describe('going by the page', () => {
   })
   test('the page says itself what Claude does, when nothing else tells', () => {
     const { brain, acts } = play()
-    for (const [said, at] of [['Thinking', 0], ['Thinking', 1300], ['Running a command', 1700], ['Running a command', 2100], ['Searching the web', 2500], ['Running an agent', 2900], ['Hello', 3300]]) {
+    for (const [said, at] of [['Thinking', 0], ['Thinking', 1300], ['Running a command', 1700], ['Running a command', 2100], ['Searching the web', 2500], ['Running an agent', 2900], ['Still thinking', 3300]]) {
       const act = actIn(said)
       brain.see(act === 'team' ? 1 : 0, act)
       brain.look(true, false, at)
@@ -219,6 +219,33 @@ describe('going by the page', () => {
     assert.deepEqual(acts.filter((act, i) => act !== acts[i - 1]), ['ponder', 'command', 'web', 'team', 'think'])
     brain.look(false, false, 5000)
     assert.equal(acts.at(-1), 'done')
+  })
+  test('what the page says counts for more than its sign that words come', () => {
+    const { brain, acts } = play()
+    // A run on the real page: when, what its line said, how many agents, and whether words seemed to come.
+    const run = [
+      [8.8, 'Musing…', 0, false, 'ponder'], [9.8, 'Musing…', 0, true, 'ponder'], [10.8, '', 0, true, 'reply'],
+      [11.3, 'Running a command', 0, true, 'command'], [17.8, 'Ran for 5 seconds', 0, true, 'reply'], [18.8, 'Still thinking', 0, true, 'think'],
+      [19.8, 'Searching the web', 0, true, 'web'], [20.3, 'Searched the web, ran a command', 0, true, 'reply'], [21.3, 'Still thinking', 0, true, 'think'],
+      [22.3, 'Running an agent', 1, true, 'team'], [24.3, 'Running 2 agents', 2, true, 'team'], [25.8, 'Running 3 agents', 3, true, 'team'], [27.3, 'Running 4 agents', 4, true, 'team'],
+      // They go on, though the page doesn't say so while Claude writes.
+      [28.8, 'Searched the web, ran 4 agents, ran a command', 0, true, 'reply', 4],
+      [33.3, 'Running an agent', 4, true, 'team'], [94.5, 'Running an agent', 3, false, 'team'], [114.8, 'Running an agent', 2, false, 'team'], [134.3, 'Running an agent', 1, false, 'team'],
+      [154.4, 'Searched the web, ran 4 agents, ran a command', 0, true, 'reply', 1],
+    ]
+    run.forEach(([from, said, agents, isWriting, is, helpers = agents], i) => {
+      const until = run[i + 1]?.[0] ?? 155.4
+      for (let at = from; at < until; at += 0.4) {
+        brain.see(agents, actIn(said))
+        brain.look(true, isWriting, at * 1000)
+      }
+      if (i > 0) assert.deepEqual([acts.at(-1), brain.now().helpers.length], [is, helpers], `${from} ${said}`)
+    })
+    brain.see(0, actIn('Searched the web, ran 4 agents, ran a command'))
+    brain.look(false, false, 155_400)
+    brain.see(0)
+    brain.look(false, false, 156_800)
+    assert.deepEqual([acts.at(-1), brain.now().helpers.length], ['done', 0])
   })
   test('typing hides the stop button, which stops nothing', () => {
     for (const isStream of [true, false]) {

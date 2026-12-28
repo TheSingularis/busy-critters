@@ -81,7 +81,7 @@ export const stopIn = ({ box, panel }: Place): 'name' | 'label' | 'shape' | unde
 /** What the line above an answer in progress says, for when nothing else tells. In English only. */
 export type Status = { act: Act | undefined; agents: number }
 const AGENT = /^Running an agent$/
-const AGENTS = /^(\d+) agents$/
+const AGENTS = /^(?:Running )?(\d+) agents$/
 const MOST_AGENTS = 20
 export const statusIn = ({ panel }: Place): Status => {
   const line = [...panel.querySelectorAll(PAGE.status)].at(-1)
@@ -90,7 +90,7 @@ export const statusIn = ({ panel }: Place): Status => {
   if (line === undefined) return { act, agents: 0 }
   // The agents are listed under the line, if the list is open. Only the innermost elements count, and not what is only read out.
   const words = [...(line.parentElement ?? line).querySelectorAll('*')].filter(one => one.childElementCount === 0 && one.closest(PAGE.says) === null).map(one => one.textContent?.trim() ?? '')
-  const count = Number(words.flatMap(one => AGENTS.exec(one)?.[1] ?? []).at(-1) ?? 0)
+  const count = Math.max(0, ...[said, ...words].map(one => Number(AGENTS.exec(one)?.[1] ?? 0)))
   // The line itself says so as well.
   const listed = words.filter(one => AGENT.test(one)).length - 1
 

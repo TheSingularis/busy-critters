@@ -41,15 +41,23 @@ export const actFor = (tool: string): Act | undefined => {
   return act === 'command' && CHANGES.test(own) && !COMMANDS.test(own) ? 'code' : act
 }
 
-/** For words of the page's own, such as `Running a command`. The first that fits counts. */
+/** For what the page says is going on, such as `Running a command`. The first that fits counts. */
 const WORDS: readonly (readonly [RegExp, Act])[] = [
-  [/^\W*(thinking|pondering|planning)\b/i, 'think'],
-  [/^\W*\w+ (an?|the|\d+) (sub)?agents?\b/i, 'team'],
+  [/^(thinking|pondering|planning)\b/i, 'think'],
+  [/^\w+ (an?|the|\d+) (sub)?agents?\b/i, 'team'],
   [/\b(web|internet|sites?|websites?|browser|pages?)\b/i, 'web'],
   [/\b(commands?|code|scripts?|terminal|tests?)\b/i, 'command'],
-  [/^\W*(writing|editing|creating|updating|building|making|saving)\b/i, 'code'],
-  [/^\W*(reading|searching|looking|finding|loading|fetching|checking|viewing|listing)\b/i, 'read'],
-  [/^\W*(sending|messaging|replying|responding|drafting)\b/i, 'reply'],
-  [/^\W*(running|using|calling)\b/i, 'command'],
+  [/^(writing|editing|creating|updating|building|making|saving)\b/i, 'code'],
+  [/^(reading|searching|looking|finding|loading|fetching|checking|viewing|listing)\b/i, 'read'],
+  [/^(sending|messaging|replying|responding|drafting)\b/i, 'reply'],
+  [/^(running|using|calling)\b/i, 'command'],
+  // A lone word such as `Musing…` is one of many for the same thing.
+  [/^\w+\W*$/, 'think'],
 ]
-export const actIn = (words: string): Act | undefined => WORDS.find(([kind]) => kind.test(words))?.[1]
+/** What is over, such as `Searched the web, ran a command`, is no act. */
+export const actIn = (words: string): Act | undefined => {
+  const said = words.replace(/^\W+/, '')
+  if (/\bthinking\W*$/i.test(said)) return 'think'
+
+  return /^\w+ing\b/i.test(said) ? WORDS.find(([kind]) => kind.test(said))?.[1] : undefined
+}

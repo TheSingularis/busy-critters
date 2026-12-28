@@ -9,6 +9,8 @@ const SURE = 1200
 const HIDDEN = 120_000
 const KEPT = 24
 const LETTERS_KEPT = 8
+/** How long the page may say nothing of agents that it has shown, in milliseconds. */
+const UNSEEN = 10_000
 
 export class Brain {
   private act: Act = 'idle'
@@ -35,6 +37,7 @@ export class Brain {
   /** The helpers that are only known from the page's own list of agents. */
   private sights: string[] = []
   private sighted = 0
+  private sightedAt = 0
   /** What the page itself says that Claude does. */
   private sight: Act | undefined
   /** The page's own signs, for when there is no stream to follow, such as after a reload. */
@@ -70,7 +73,7 @@ export class Brain {
   }
   private think(): void {
     const acts = [...this.running.values()]
-    this.show(acts.findLast(act => act !== 'team') ?? acts.at(-1) ?? (this.isByPage && this.sight !== 'think' ? this.sight : undefined) ?? (this.sights.length > 0 ? 'team' : this.isAtDesk ? 'think' : 'ponder'))
+    this.show(acts.findLast(act => act !== 'team') ?? acts.at(-1) ?? (this.isByPage && this.sight !== 'think' ? this.sight : undefined) ?? (this.sights.length > 0 && this.sight === undefined ? 'team' : this.isAtDesk ? 'think' : 'ponder'))
   }
   private begin(): void {
     // Another request right after the last one carries on with it, at the same computer.
@@ -204,13 +207,16 @@ export class Brain {
    * What the page itself shows: how many agents are at work, which only counts while no other helper is known of, and what
    * Claude does, which only counts while no stream is heard.
    */
-  see(count: number, act?: Act): void {
+  see(seen: number, act?: Act): void {
     const { sights, helpers } = this
+    if (seen > 0) this.sightedAt = this.at
+    // Agents go on in the background while Claude writes, and the page says nothing of them until he is done.
+    const count = seen === 0 && this.isByPage && this.at - this.sightedAt < UNSEEN ? sights.length : seen
     const isNew = act !== this.sight
     this.sight = act
     const wanted = helpers.size > sights.length ? 0 : count
     if (wanted === sights.length) {
-      if (isNew && this.isByPage && this.act !== 'reply') this.think()
+      if (isNew && this.isByPage && (act !== undefined || this.act !== 'reply')) this.think()
       return
     }
     while (sights.length < wanted) {
@@ -219,7 +225,7 @@ export class Brain {
       this.join(call)
     }
     for (const call of sights.splice(wanted)) helpers.delete(call)
-    this.act !== 'reply' && (this.isByPage || (this.open.size > 0 && /^(think|ponder|team)$/.test(this.act))) ? this.think() : this.tell(this.now())
+    ;(act !== undefined || this.act !== 'reply') && (this.isByPage || (this.open.size > 0 && /^(think|ponder|team)$/.test(this.act))) ? this.think() : this.tell(this.now())
   }
   /** Whether an answer is going on, as far as he knows. */
   isAtWork(): boolean {
@@ -267,7 +273,9 @@ export class Brain {
         this.isByPage = true
         this.begin()
       }
-      if (isWriting !== (this.act === 'reply')) isWriting ? this.show('reply') : this.think()
+      // Where the page says what Claude does, that counts for more than words that come or a sign that they do.
+      const isReply = this.sight === undefined ? isWriting : this.sight === 'reply'
+      if (isReply !== (this.act === 'reply')) isReply ? this.show('reply') : this.think()
     } else if (!isBusy && this.isByPage && (draft === 0 || isSure)) this.finish('done')
     return []
   }

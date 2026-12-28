@@ -120,10 +120,13 @@ describe('in Chromium', { timeout: 120_000 }, () => {
     assert.equal(await act('idle'), 'idle')
     await other.evaluate(() => { status('Thinking'); document.querySelector('#go').dataset.testid = 'chat-input-stop' })
     assert.equal(await act('ponder'), 'ponder')
-    for (const [said, is, agents, listed] of [['Running a command', 'command'], ['Running an agent', 'team', 4], ['Searching the web', 'web'], ['Running an agent', 'team', undefined, 3], ['Reading a file', 'read'], ['Running an agent', 'team']]) {
+    // The sign that words come stays on, as it does on the real page.
+    await other.evaluate(() => { const sign = document.createElement('i'); sign.dataset.isStreaming = 'true'; document.body.append(sign); status('Ran a command') })
+    assert.equal(await act('reply'), 'reply')
+    for (const [said, is, agents, listed] of [['Running a command', 'command'], ['Searching the web', 'web'], ['Running an agent', 'team'], ['Running an agent', 'team', undefined, 2], ['Running 3 agents', 'team'], ['Running an agent', 'team', 4]]) {
       await other.evaluate(all => status(...all), [said, agents, listed])
       assert.equal(await act(is), is)
-      const helpers = is === 'team' ? agents ?? listed ?? 1 : 0
+      const helpers = is === 'team' ? agents ?? listed ?? Number(/\d/.exec(said) ?? 1) : 0
       assert.equal(await until(() => other.evaluate(() => Number(document.querySelector('busy-critters').dataset.helpers)), now => now === helpers), helpers)
     }
     await other.evaluate(() => { document.querySelector('#go').dataset.testid = 'chat-input-send' })
