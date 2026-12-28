@@ -214,6 +214,23 @@ describe('a project', () => {
     }
     assert.deepEqual([brain.now().act, brain.now().helpers], ['idle', []])
   })
+  test('threads that were started at once each have a helper, before they say anything', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const { page, brain, hear } = play()
+    const helpers = () => brain.now().helpers.length
+    const begun = (root, more) => row({ kind: 'thread_started', thread_root_id: root, session_id: 'cse_z', title: 'PRIVATE', ...more })
+    hear(starts(null), begun('cmsg_1'), begun('cmsg_2'), begun('cmsg_3'), begun('cmsg_4', { standalone: true }), starts('cmsg_1'), stops(null))
+    assert.deepEqual([brain.now().act, helpers()], ['team', 3])
+    // Whoever is heard of goes by that from then on.
+    hear(starts('cmsg_2'), stops('cmsg_2'), begun('cmsg_2'), stops('cmsg_1'))
+    assert.equal(helpers(), 1)
+    // One that never says a word is forgotten in the end.
+    for (let i = 0; i < 50; i++) {
+      page.now += 15_000
+      t.mock.timers.tick(15_000)
+    }
+    assert.deepEqual([brain.now().act, helpers()], ['idle', 0])
+  })
   test('a thread with two sessions works until both have stopped', () => {
     const { brain, hear } = play()
     const other = working => ({ ...of('cmsg_1', { working }), session_id: 'cse_y' })

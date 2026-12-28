@@ -15,6 +15,8 @@ const UNSEEN = 10_000
 const GLIMPSE = 2000
 /** The page may list a thread as at work a little before or after the stream tells of it, in milliseconds. */
 const LISTED = 3000
+/** The id of a project's thread, as `project.ts` gives it to a helper. */
+const THREAD = /^cmsg_/
 
 export class Brain {
   private act: Act = 'idle'
@@ -241,10 +243,10 @@ export class Brain {
     for (const call of sights.splice(wanted)) helpers.delete(call)
     ;(act !== undefined || this.act !== 'reply') && (this.isByPage || (this.open.size > 0 && /^(think|ponder|team)$/.test(this.act))) ? this.think() : this.tell(this.now())
   }
-  /** How many threads the page itself lists as at work. They only count while no other helper is known of. */
+  /** How many threads the page itself lists as at work. Those that the stream has told of are among them. */
   seeThreads(count: number, at: number): void {
-    const { crew, helpers, sights } = this
-    const wanted = helpers.size > crew.length + sights.length ? 0 : count
+    const { crew } = this
+    const wanted = Math.max(0, count - [...this.left.keys()].filter(task => THREAD.test(task)).length)
     if (wanted <= crew.length) this.listedAt = undefined
     else this.listedAt ??= at
     if (this.listedAt !== undefined && at - this.listedAt >= LISTED) {

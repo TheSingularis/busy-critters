@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.3
+
+- A thread has its helper as soon as it is started, not only once it says something
+- If the overview lists more working threads than your critter was told of, the others have helpers too (in English only)
+
 ## 0.3.2
 
 - Each subagent has a small helper until it is done, in ordinary chats, project chats and threads
