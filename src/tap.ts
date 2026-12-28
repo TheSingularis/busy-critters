@@ -91,6 +91,13 @@ const kindOf = (event: any): string => {
 
   return names.length > 0 ? names.join(' ') : `{${Object.keys(event ?? {}).filter(key => /^[a-z_]{1,40}$/i.test(key)).slice(0, 8).join()}}`
 }
+/** Whatever a note has on agents or tasks, by its shape. */
+const agentsIn = (value: unknown, path = '', depth = 0): string => {
+  if (typeof value !== 'object' || value === null || depth > 4) return ''
+  if (Array.isArray(value)) return value.slice(0, 1).map(one => agentsIn(one, `${path}[]`, depth + 1)).join('')
+
+  return Object.entries(value).map(([key, one]) => (/^author_|^referenced_/.test(key) || !/^[a-z_]{1,40}$/i.test(key) ? '' : /agent|task/i.test(key) ? ` ${path}${key}:${shapeOf(one, key)}` : agentsIn(one, `${path}${key}.`, depth + 1))).join('')
+}
 /** A project's note: its name, whose it is, and what its tools look like. */
 const noteOf = (event: any): string => {
   const root = event?.thread_root_id
@@ -183,6 +190,8 @@ const follow = async (id: number, url: URL, copy: Response, isKnown: boolean): P
         if (!CHANNEL.test(url.pathname)) note('stream', url, name + kindOf(event))
         else {
           note('stream', url, name.trim() + noteOf(event))
+          const agents = agentsIn(event)
+          if (agents !== '') note('agents', url, `${name.trim()}${agents}`.slice(0, 500))
           const project = projectAt(url)
           if (thread === undefined) {
             thread = project

@@ -11,9 +11,16 @@ import type { News } from './news'
 const CHAT = ''
 type Said = News extends infer One ? (One extends News ? Omit<One, 'id' | 'isBeside'> : never) : never
 /** `isAtIt` is there if the list itself says that it still runs. */
-type Tool = { id: string; name: string; isOver: boolean; isAtIt?: true }
-/** `by` has the sessions at work in it, and `past` the tools that are over, as a list may go on naming them. */
-type Room = { isOn: boolean; by: Set<string>; tools: Map<string, string>; past: Set<string> }
+type Tool = { id: string; name: string; isOver: boolean; isAtIt?: true; isBad?: true; took?: number }
+/** What starts an agent, and what each agent calls when it is done. The list has the agents' own tools in it as well. */
+const STARTS = /^(Agent|Task|Workflow)$/
+const HANDS_BACK = /^SubagentHandback$/
+/**
+ * `by` has the sessions at work in it, `agents` the calls of those that go on in the background, the first first, `back`
+ * the calls of those that have handed back, and `past` the tools that are over, as a list may go on naming
+ * them.
+ */
+type Room = { agents: Set<string>; back: Set<string>; since: Map<string, number>; isOn: boolean; by: Set<string>; tools: Map<string, string>; past: Set<string> }
 
 const textOf = (...all: unknown[]): string | undefined => all.find((one): one is string => typeof one === 'string' && one !== '')
 /** For a tool that is told of in words, such as `Ran a command`: one of the same kind. The words themselves go no further. */
@@ -41,7 +48,9 @@ export const toolsOf = (given: unknown): Tool[] => {
     const status = textOf(tool.status, tool.state) ?? ''
     const isOver = /^(done|completed?|success|succeeded|finished|failed|error|errored|stopped|cancell?ed|ended)$/.test(status) || [tool.done, tool.finished, tool.completed].includes(true) || [tool.ended_at, tool.finished_at, tool.completed_at, tool.done_at].some(at => at !== undefined && at !== null)
 
-    return [{ id: textOf(tool.tool_use_id, tool.id, key) ?? `${name} ${count.get(name)}`, name, isOver, ...(/^(running|in_progress|pending)$/.test(status) && { isAtIt: true as const }) }]
+    const took = Date.parse(tool.ended_at) - Date.parse(tool.started_at)
+
+    return [{ id: textOf(tool.tool_use_id, tool.id, key) ?? `${name} ${count.get(name)}`, name, isOver, ...(/^(running|in_progress|pending)$/.test(status) && { isAtIt: true as const }), ...(/^(failed|error|errored)$/.test(status) && { isBad: true as const }), ...(isOver && Number.isFinite(took) && { took }) }]
   })
 }
 
@@ -55,6 +64,8 @@ const TOLD = 5000
 /** A thread that only thinks may have nothing told of it for long, not even after the page has connected again. */
 const FORGOTTEN = 600_000
 const WRITES = 3000
+/** No agent is done this soon. If its call is over by then, it goes on in the background. */
+const LAUNCHED = 5000
 
 export class Project {
   private rooms = new Map<string, Room>()
@@ -73,7 +84,7 @@ export class Project {
   constructor(private id: number, private besideId: number, private send: (news: News) => void, private where: () => string | undefined, private now: () => number = Date.now) {}
 
   private room(root: string): Room {
-    const room = this.rooms.get(root) ?? { isOn: false, by: new Set(), tools: new Map(), past: new Set() }
+    const room = this.rooms.get(root) ?? { isOn: false, by: new Set(), agents: new Set(), back: new Set(), since: new Map(), tools: new Map(), past: new Set() }
     this.rooms.set(root, room)
 
     return room
@@ -91,15 +102,17 @@ export class Project {
     if (shown === was) return
     if (was !== undefined && this.room(was).isOn) {
       for (const tool of this.room(was).tools.keys()) this.tell(was, { k: 'result', tool, isBad: false })
+      for (const task of this.room(was).agents) this.tell(was, { k: 'ended', task, how: 'completed' })
       this.tell(was, { k: 'end', how: 'old' })
     }
     this.shown = shown
     if (was !== undefined) this.help(was, this.room(was).isOn)
     if (shown === undefined) return
     this.help(shown, false)
-    const { isOn, tools } = this.room(shown)
+    const { isOn, tools, agents } = this.room(shown)
     if (!isOn) return
     this.tell(shown, { k: 'start', isLong: true })
+    agents.forEach(task => this.tell(shown, { k: 'left', task, what: 'agent' }))
     tools.forEach((name, tool) => this.tell(shown, { k: 'tool', tool, name }))
   }
   /** Every other thread that works is a helper in the chat. */
@@ -121,6 +134,7 @@ export class Project {
     session === undefined ? room.by.clear() : room.by.delete(session)
     if (room.by.size > 0) return
     ;[...room.tools.keys()].forEach(tool => this.finish(root, tool))
+    ;[...room.agents].forEach(task => this.handBack(root, task))
     if (!room.isOn) return
     room.isOn = false
     clearTimeout(this.resting.get(root))
@@ -128,10 +142,19 @@ export class Project {
     const how = isOld ? 'old' : /limit|usage/.test(why) ? 'limit' : /stop|interrupt|cancel|abort/.test(why) ? 'cut' : /error|fail/.test(why) ? 'error' : 'done'
     this.isSeen(root) ? this.tell(root, { k: 'end', how }) : this.help(root, false)
   }
-  private finish(root: string, tool: string): void {
-    const { tools } = this.room(root)
+  private handBack(root: string, task: string): void {
+    if (this.room(root).agents.delete(task) && this.isSeen(root)) this.tell(root, { k: 'ended', task, how: 'completed' })
+  }
+  /** `goesOn` is for an agent whose call is over, or no longer on the list, while it is still at work. */
+  private finish(root: string, tool: string, goesOn = false): void {
+    const { tools, agents, since } = this.room(root)
     const name = tools.get(tool) ?? ''
     tools.delete(tool)
+    since.delete(tool)
+    if (goesOn) {
+      agents.add(tool)
+      if (this.isSeen(root)) this.tell(root, { k: 'left', task: tool, what: 'agent', tool })
+    }
     // One that was told of already is no second letter.
     if (this.isSeen(root)) this.tell(root, { k: 'result', tool, isBad: isLetter(name) && !this.isNew(root, 'out') })
     if (root !== CHAT && name.endsWith('message_coordinator')) this.letter(CHAT, 'in')
@@ -208,23 +231,33 @@ export class Project {
   }
   /** Each list takes the place of the last one. */
   private hearTools(root: string, session: string, listed: Tool[]): void {
-    const { tools, past } = this.room(root)
+    const { tools, past, since, agents, back } = this.room(root)
     const before = [...tools]
     const isNew = ({ id, isOver }: Tool): boolean => !isOver && !tools.has(id) && !past.has(id)
     const added = listed.filter(isNew)
     if (added.length > 0) this.begin(root, session)
     for (const { id, name } of added) {
       tools.set(id, name)
+      since.set(id, this.now())
       if (this.isSeen(root)) this.tell(root, { k: 'tool', tool: id, name })
     }
     for (const [id, name] of before) {
       const now = listed.find(one => one.id === id)
       // Where the list keeps those that are over without saying so, the next one tells. An agent may go on beside others.
-      const isPassed = added.length > 0 && now?.isAtIt !== true && !/^(Agent|Task|Workflow)$/.test(name)
-      if (now === undefined || now.isOver || isPassed) this.finish(root, id)
+      const isPassed = added.length > 0 && now?.isAtIt !== true && !STARTS.test(name)
+      const goesOn = STARTS.test(name) && (now === undefined || (now.isBad !== true && (now.took ?? this.now() - (since.get(id) ?? 0)) < LAUNCHED))
+      if (now === undefined || now.isOver || isPassed) this.finish(root, id, goesOn)
       // Without an id of its own, a tool that is used again has the same one.
       if (now !== undefined && !tools.has(id)) past.add(id)
     }
+    for (const { id, name } of listed) {
+      if (!HANDS_BACK.test(name) || back.has(id)) continue
+      back.add(id)
+      // Which one it was is not said, so it is the one that has been at it longest.
+      const [first] = agents
+      if (first !== undefined) this.handBack(root, first)
+    }
+    for (const id of back) if (!listed.some(one => one.id === id)) back.delete(id)
     for (const id of past) if (!listed.some(one => one.id === id)) past.delete(id)
   }
   /**

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- In a project's chat or an open thread, each subagent has a small helper until it is done
+
 ## 0.3.1
 
 - A helper stays for as long as its thread works, also while the thread only thinks
