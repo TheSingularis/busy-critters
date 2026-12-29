@@ -22,7 +22,7 @@ for (const dir of [dist, dev]) {
   rmSync(dir, { recursive: true, force: true })
   mkdirSync(dir)
 }
-const scripts = await build({ ...shared, format: 'iife', write: false, entryPoints: ['tap', 'content', 'popup'].map(name => join(ROOT, `src/${name}.ts`)), outdir: dist })
+const scripts = await build({ ...shared, format: 'iife', write: false, entryPoints: ['tap', 'content', 'popup', 'background'].map(name => join(ROOT, `src/${name}.ts`)), outdir: dist })
 const number = createHash('sha256').update(scripts.outputFiles.map(({ text }) => text).join()).digest('hex').slice(0, 7)
 await build({ ...shared, format: 'iife', entryPoints: [join(ROOT, 'src/gallery.ts')], outdir: dev })
 await build({ ...shared, format: 'esm', entryPoints: [join(ROOT, 'src/testing.ts')], outfile: join(dev, 'testing.mjs') })

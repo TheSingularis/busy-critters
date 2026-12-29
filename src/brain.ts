@@ -143,7 +143,10 @@ export class Brain {
     // One that was given up on may still have something to say.
     if (!this.open.has(news.id)) return
     if (news.k === 'thinking') this.think()
-    else if (news.k === 'text') this.show('reply')
+    else if (news.k === 'text') {
+      this.isBySight = false
+      this.show('reply')
+    }
     else if (news.k === 'wait') this.show('pause')
     else if (news.k === 'stuck') this.show('stuck')
     else if (news.k === 'limit') this.show('spent')

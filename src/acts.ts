@@ -6,17 +6,18 @@ import { actForTool } from 'upstream/acts'
 const ownName = (tool: string): string => tool.replace(/^mcp__.+?__(?=.)/, '')
 
 /** Tools that write to another thread or session, or start one. A letter goes out once they are done. */
-const LETTERS = /^(SendMessage|mcp__.*__(message_thread|message_coordinator|start_thread|start_session|create_session)|mcp__(claude-code-remote|ccd_session_mgmt)__send_message)$/
+const LETTERS = /^(SendMessage|send_message|mcp__.*__(message_thread|message_coordinator|start_thread|start_session|create_session)|mcp__(claude-code-remote|ccd_session_mgmt)__send_message)$/
 export const isLetter = (tool: string): boolean => LETTERS.test(tool)
 
 /** He waits for an answer from whoever is at the keyboard. */
 const ASKS = /^(AskUserQuestion|ExitPlanMode)$|^ask_user/
 /** Over in a moment, with nothing in it worth acting out. */
-const QUIET = /^(Todo|Team(Create|Delete)|ProposeGoal|WaitForMcp|McpTask|(Enter|Exit)Worktree|end_conversation|no_reply_needed|(un)?react$|rename_|close_decision|mark_|set_(thread|session|effort)_|switch_model|suggest_|Suggest|recommend_|show_helpline|update_progress|connect_device|request_access)/
+const QUIET = /^(Todo|Team(Create|Delete)|ProposeGoal|WaitForMcp|McpTask|(Enter|Exit)Worktree|end_conversation|no_reply_needed|(un)?react$|rename_|close_decision|mark_|set_(thread|session|effort)_|switch_model|suggest_|Suggest|recommend_|show_helpline|update_progress|connect_device|request_access|SetStatus$)/
 
 /** By the tool's own name, where upstream's rules (made for Claude Code on a computer) would show something else. The first that fits counts. */
 const HERE: readonly (readonly [RegExp, Act])[] = [
-  [/image_search|extended_search/, 'web'],
+  [/image_search|extended_search|^search_web$|^fetch_url$|weather_forecast/, 'web'],
+  [/^delegate_task$/, 'team'],
   [/^(bash|code_execution|REPL$)|bash_code/, 'command'],
   // Words for someone to read.
   [/(send|draft|compose|post|reply|edit)_?(email|message|mail|widget|comment)|message_compose|^(PushNotification|ReportFindings|SendUserFile|CodeHost|request_decision|add-comments|SubagentHandback)$/, 'reply'],
@@ -24,7 +25,7 @@ const HERE: readonly (readonly [RegExp, Act])[] = [
   [/^(artifacts?|Artifact|repl|present_files|propose_skills)$|str_replace|text_editor|_display|user_edits/, 'code'],
 ]
 /** Only for a tool that upstream has no idea of, as it takes all of those for commands. */
-const CHANGES = /(^|[-_])(add|append|apply|archive|batch|clear|copy|create|delete|edit|insert|move|remove|rename|reorder|reschedule|save|set|trash|update|upload|write|complete)([-_]|$)/
+const CHANGES = /(^|[-_])(add|append|apply|archive|batch|clear|copy|create|delete|edit|insert|manage|move|remove|rename|reorder|reschedule|save|set|trash|update|upload|write|complete)([-_]|$)/
 /** These have a terminal of their own, whatever else their names say. */
 const COMMANDS = /trigger|session|environment|repo$|_pr_|playback|pipeline/
 

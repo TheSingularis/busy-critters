@@ -3,29 +3,45 @@ import { Brain } from './brain'
 import { become, DEFAULT } from './characters'
 import { Critter } from './critter'
 import type { Settings } from './critter'
-import { answer, BACK, clear, HERE, NEWS } from './life'
+import { answer, BACK, clear, HERE, NEWS, sendAway } from './life'
 import type { News } from './news'
+import { isHere, siteAt } from './sites'
+import type { Kept } from './sites'
 import { draftIn, places, statusIn, stopIn, threadsAtWork, writingWatch } from './page'
 
+const SITE = siteAt(location.hostname)
 const settings: Settings = { on: true, size: 'medium', character: DEFAULT }
+/** Which other sites he is wanted on. */
+const kept: Kept = {}
 /**
  * The first is on the only message box there is, and follows everything. With a thread open beside a project's chat it
  * keeps to the chat, and the second has the thread.
  */
 const [first, second] = [new Critter(settings), new Critter(settings)]
 let isSplit = false
+let isStarted = false
 const life = new AbortController()
 const { signal } = life
+const leave = (): void => {
+  life.abort()
+  for (const one of [first, second]) {
+    one.hide()
+    one.host.remove()
+  }
+}
 /** Whether the extension has been removed, switched off or replaced. Chromium lets this file go on then; Firefox stops it. */
 const isGone = (): boolean => {
-  if (!signal.aborted && chrome.runtime?.id === undefined) {
-    life.abort()
-    for (const one of [first, second]) {
-      one.hide()
-      one.host.remove()
-    }
-  }
+  if (!signal.aborted && chrome.runtime?.id === undefined) leave()
+
   return signal.aborted
+}
+/** This site was switched off in the settings, or this is something else on the same computer as someone's Open WebUI. */
+const goIfUnwanted = (): boolean => {
+  if (signal.aborted || isHere(SITE, location.origin, kept)) return signal.aborted
+  leave()
+  sendAway()
+
+  return true
 }
 const everything = new Brain(doing => { if (!isSplit) first.hear(doing) })
 const chat = new Brain(doing => { if (isSplit) first.hear(doing) })
@@ -50,10 +66,13 @@ chrome.storage.onChanged.addListener(changes => {
     become(changes.character.newValue)
     ;[first, second].forEach(one => one.redraw())
   }
+  if (changes.sites !== undefined) kept.sites = changes.sites.newValue as Kept['sites']
+  if (changes.webui !== undefined) kept.webui = changes.webui.newValue as Kept['webui']
+  if (isStarted) goIfUnwanted()
 })
 
 // The settings ask whether anyone is in this tab.
-chrome.runtime?.onMessage.addListener((message, _, answerTo) => { if (message === HERE) answerTo(true) })
+chrome.runtime?.onMessage.addListener((message, _, answerTo) => { if (message === HERE && !signal.aborted) answerTo(true) })
 
 const watches = [writingWatch(), writingWatch()]
 const look = (): void => {
@@ -82,8 +101,11 @@ const look = (): void => {
 
 clear()
 answer(signal)
-void chrome.storage.local.get(['on', 'size', 'character', 'arrival']).then(kept => {
-  Object.assign(settings, kept)
+void chrome.storage.local.get(['on', 'size', 'character', 'arrival', 'sites', 'webui']).then(({ sites, webui, ...rest }) => {
+  Object.assign(settings, rest)
+  Object.assign(kept, { sites, webui })
+  isStarted = true
+  if (goIfUnwanted()) return
   become(settings.character)
   const looking = setInterval(() => (isGone() ? clearInterval(looking) : look()), 400)
   const placing = setInterval(() => (isGone() ? clearInterval(placing) : [first, second].forEach(one => one.place())), 50)

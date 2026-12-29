@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Busy Critters",
-  "description": "A small animal on the claude.ai message box that acts out what Claude is doing. Unofficial, not made by Anthropic.",
-  "permissions": ["storage"],
+  "description": "A small animal on the message box of claude.ai and other AI sites that acts out what the AI is doing. Unofficial fan project.",
+  "permissions": ["storage", "scripting"],
   "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
   "action": { "default_title": "Busy Critters", "default_popup": "popup.html" },
   "content_scripts": [

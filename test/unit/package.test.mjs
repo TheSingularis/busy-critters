@@ -7,6 +7,7 @@ import { crc32, inflateRawSync } from 'node:zlib'
 import { fill, picture, png, zip } from '../../scripts/files.mjs'
 import { ROOT, VERSION } from '../../scripts/lib.mjs'
 import { TARGETS } from '../../scripts/targets.mjs'
+import { OTHERS } from '../../dist-dev/testing.mjs'
 import { chunksOf, read } from '../png.mjs'
 
 const manifestOf = target => JSON.parse(readFileSync(join(ROOT, 'dist', target, 'manifest.json'), 'utf8'))
@@ -17,16 +18,18 @@ describe('every build', () => {
     assert.equal(manifest.version, VERSION)
     assert.match(manifest.version, /^\d+\.\d+\.\d+$/)
     assert.ok(manifest.description.length <= 132, 'the Chrome Web Store takes no more')
-    const files = [...Object.values(manifest.icons), manifest.action.default_popup, ...manifest.content_scripts.flatMap(({ js }) => js), 'popup.js', 'LICENSE', 'NOTICE.md']
+    const files = [...Object.values(manifest.icons), manifest.action.default_popup, ...manifest.content_scripts.flatMap(({ js }) => js), 'popup.js', 'background.js', 'LICENSE', 'NOTICE.md']
     for (const file of files) assert.ok(existsSync(join(dir, file)), file)
     assert.deepEqual(readdirSync(dir).sort(), [...files, 'manifest.json'].sort())
     for (const [size, file] of Object.entries(manifest.icons)) assert.deepEqual([read(readFileSync(join(dir, file))).width, read(readFileSync(join(dir, file))).height], [Number(size), Number(size)])
   })
-  test('asks for storage and claude.ai, and nothing else', () => {
+  // A new site here would hold an update back in Firefox and Chrome until people have agreed to it. `scripting` alone asks nobody anything.
+  test('asks for storage, scripting and claude.ai, and for nothing else before someone turns it on', () => {
     for (const target of Object.keys(TARGETS)) {
-      const { permissions, host_permissions, optional_permissions, background, content_scripts } = manifestOf(target)
-      assert.deepEqual([permissions, host_permissions, optional_permissions, background], [['storage'], target === 'chromium' ? ['https://claude.ai/*'] : undefined, undefined, undefined])
+      const { permissions, host_permissions, optional_permissions, optional_host_permissions, content_scripts } = manifestOf(target)
+      assert.deepEqual([permissions, host_permissions, optional_permissions], [['storage', 'scripting'], target === 'chromium' ? ['https://claude.ai/*'] : undefined, undefined])
       assert.deepEqual([...new Set(content_scripts.flatMap(({ matches }) => matches))], ['https://claude.ai/*'])
+      for (const { host } of OTHERS) if (host !== undefined) assert.ok(optional_host_permissions.includes(`https://${host}/*`), host)
     }
   })
   test('has the notices of both licences', () => {
@@ -35,8 +38,8 @@ describe('every build', () => {
     assert.match(licence, /The above copyright notice and this permission notice shall be included/)
   })
   test('makes no requests and runs no text as code', () => {
-    for (const file of ['tap.js', 'content.js', 'popup.js']) assert.doesNotMatch(readFileSync(join(ROOT, 'dist/chromium', file), 'utf8'), /XMLHttpRequest|new (window\.)?(WebSocket|EventSource)\b|sendBeacon|importScripts|\beval\(|new Function|innerHTML/, file)
-    for (const file of ['content.js', 'popup.js']) assert.doesNotMatch(readFileSync(join(ROOT, 'dist/chromium', file), 'utf8'), /\bfetch\(|WebSocket|EventSource/, file)
+    for (const file of ['tap.js', 'content.js', 'popup.js', 'background.js']) assert.doesNotMatch(readFileSync(join(ROOT, 'dist/chromium', file), 'utf8'), /XMLHttpRequest|new (window\.)?(WebSocket|EventSource)\b|sendBeacon|importScripts|\beval\(|new Function|innerHTML/, file)
+    for (const file of ['content.js', 'popup.js', 'background.js']) assert.doesNotMatch(readFileSync(join(ROOT, 'dist/chromium', file), 'utf8'), /\bfetch\(|\breplace\(["']fetch/, file)
   })
   test('the lowest Firefox for Android is one that the emulator tests, and the one that people are told', () => {
     const lowest = manifestOf('firefox').browser_specific_settings.gecko_android.strict_min_version

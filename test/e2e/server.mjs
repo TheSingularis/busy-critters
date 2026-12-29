@@ -103,6 +103,52 @@ const phone = resizes => PAGE
   .replace('left:100px;width:700px', 'left:8px;right:8px')
   .replace('<div id="box"', '<div id="under" style="position:fixed;inset:0" onclick="taps += 1"></div><div id="box"')
   .replace('window.said = []', 'window.said = []; window.taps = 0' + (resizes ? '' : `; ${LIFTS}`))
+/**
+ * The other sites, with the names that `src/sites.ts` relies on. ChatGPT's and Grok's come from recordings, Gemini's do not. What
+ * `work` does looks like an answer there: a button that stops, a line that says what goes on, and text that grows.
+ */
+const OTHERS = {
+  'chatgpt.com': { box: '<textarea id="mobile-composer-prompt"></textarea>', stop: '<button aria-label="Stop generating">x</button>' },
+  'gemini.google.com': { box: '<rich-textarea><div class="ql-editor" contenteditable="true"><p><br></p></div></rich-textarea>', stop: '<button aria-label="Stop response"><i>stop</i></button>' },
+  'grok.com': { box: '<div role="textbox" contenteditable="true" class="tiptap ProseMirror"><p><br></p></div>', stop: '<button data-testid="composer-stop" aria-label="Stop">x</button>' },
+}
+export const HOSTS = Object.keys(OTHERS)
+const other = ({ box, stop }) => `<!doctype html><title>Test page</title><body style="margin:0;background:#fff;font:16px sans-serif"><main></main>
+<form id="box" style="position:fixed;bottom:20px;left:100px;width:700px;box-sizing:border-box;background:#eee;border:1px solid #ccc;border-radius:16px;padding:12px">${box}<span id="stop"></span></form>
+<script>
+window.acts = []
+new MutationObserver(all => all.forEach(({ target }) => { const { act } = target.dataset; if (acts.at(-1) !== act) acts.push(act) })).observe(document, { subtree: true, attributeFilter: ['data-act'] })
+const main = document.querySelector('main')
+const wait = ms => new Promise(done => setTimeout(done, ms))
+/** Each line is there for a while, and then the answer comes. */
+async function work(...lines) {
+  document.querySelector('#stop').innerHTML = ${JSON.stringify(stop)}
+  for (const line of lines) {
+    main.innerHTML = line
+    await wait(2600)
+  }
+  main.innerHTML = ''
+  for (let i = 0; i < 25; i++) {
+    main.append('Some more words. ')
+    await wait(100)
+  }
+  document.querySelector('#stop').innerHTML = ''
+}
+function connect(path) {
+  window.socket = new WebSocket('wss://' + location.host + path)
+}
+</script>`
+/** As recorded on grok.com: an answer, and one that ends with a question. */
+const grok = (type, more) => ({ session_id: 's', event: { type, event_id: 'x', ...more } })
+const chunk = more => grok('response.chunk', { chunk: { metadata: { phase_index: 1 }, ...more } })
+const GROK = [
+  [grok('session.created', { session: {} }), grok('conversation.attached', { conversation: { id: 'conv1' }, mode: 'new' }), grok('response.created', { response: { status: 'in_progress' } }), chunk({ phase_marker: { kind: 'KIND_THINKING_START' } })],
+  [chunk({ tool_usage_card: { tool_usage_card_id: 'a', web_search: { args: { query: 'PRIVATE' } } } })],
+  [chunk({ tool_result: { tool_call_id: 'a', web_search: { webpages: [] } } }), chunk({ tool_usage_card: { tool_usage_card_id: 'b', bash: { args: { command: 'PRIVATE' } } } })],
+  [chunk({ phase_marker: { kind: 'KIND_RESPONSE_START' } }), chunk({ text: { text: 'PRIVATE', channel: 'CHANNEL_ASSISTANT_RESPONSE' } })],
+  [grok('response.done', { response: { status: 'completed' } })],
+]
+export const GROK_ACTS = ['ponder', 'web', 'command', 'reply', 'done']
 const event = data => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`
 const block = content_block => event({ type: 'content_block_start', index: 0, content_block })
 const STEPS = [event({ type: 'message_start', message: {} }) + block({ type: 'thinking', thinking: '' }), block({ type: 'tool_use', id: 'a', name: 'web_search' }), block({ type: 'tool_result', tool_use_id: 'a' }) + block({ type: 'tool_use', id: 'b', name: 'create_file' }), block({ type: 'tool_result', tool_use_id: 'b' }) + block({ type: 'text', text: '' }) + event({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'PRIVATE' } }), event({ type: 'message_stop' })]
@@ -140,9 +186,14 @@ const each = async (all, write) => {
 
 export const serve = async () => {
   const dir = mkdtempSync(join(tmpdir(), 'busy-critters-'))
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(dir, 'key'), '-out', join(dir, 'cert'), '-days', '2', '-subj', '/CN=claude.ai', '-addext', 'subjectAltName=DNS:claude.ai'], { stdio: 'ignore' })
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(dir, 'key'), '-out', join(dir, 'cert'), '-days', '2', '-subj', '/CN=claude.ai', '-addext', `subjectAltName=${['claude.ai', ...HOSTS].map(host => `DNS:${host}`).join()}`], { stdio: 'ignore' })
   const state = { closed: 0 }
   const server = createServer({ key: readFileSync(join(dir, 'key')), cert: readFileSync(join(dir, 'cert')) }, async (request, response) => {
+    const found = OTHERS[request.headers.host.split(':')[0]]
+    if (found !== undefined) {
+      response.setHeader('content-type', 'text/html')
+      return response.end(other(found))
+    }
     if (request.url.startsWith('/v1/')) {
       response.setHeader('content-type', 'text/event-stream')
       return each(request.url.includes('chan_thinks') ? THINKS : request.url.includes('/channels/') ? PROJECT : THREAD, one => response.write(`event: client_event\ndata: ${JSON.stringify(one)}\n\n`))
@@ -171,10 +222,10 @@ export const serve = async () => {
     }
     if (!request.url.includes('hang')) response.end()
   })
-  server.on('upgrade', ({ headers }, socket) => {
+  server.on('upgrade', ({ headers, url }, socket) => {
     socket.on('error', () => undefined)
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${createHash('sha1').update(`${headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')}\r\n\r\n`)
-    void each(THREAD, one => {
+    void each(url.startsWith('/ws/mgw/') ? GROK : THREAD, one => {
       const text = Buffer.from(JSON.stringify(one))
       socket.write(Buffer.concat([text.length < 126 ? Buffer.from([0x81, text.length]) : Buffer.from([0x81, 126, text.length >> 8, text.length & 255]), text]))
     })

@@ -1,8 +1,11 @@
 /** What the tests and the picture scripts use, bundled as one module for Node.js. */
 export { actFor, actIn, isLetter, overIn } from './acts'
 export { Brain } from './brain'
+export { Bots, Grok } from './grok'
 export { Project, toolsOf } from './project'
+export { CLAUDE, isHere, originOf, OTHERS, patternOf, siteAt } from './sites'
 export { Thread } from './thread'
+export { WebUI } from './webui'
 export { ANIMATIONS } from './animations'
 export { become, CHARACTERS, current, DEFAULT } from './characters'
 export { inkOf } from './skin'
