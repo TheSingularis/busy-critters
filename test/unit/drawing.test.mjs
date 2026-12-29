@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { ANIMATIONS, ARRIVALS, become, CHARACTERS, current, DEFAULT, frame, HEIGHT, inkOf } from '../../dist-dev/testing.mjs'
+import { ANIMATIONS, ARRIVALS, become, CHARACTERS, current, DEFAULT, frame, HEIGHT, inkOf, WARDROBE } from '../../dist-dev/testing.mjs'
 
 /** Upstream's own character colours. If one shows up, something was drawn that the skin does not cover. */
 const THEIRS = new Set(['#d97757', '#bf5f3e'])
@@ -110,6 +110,53 @@ describe('head and body', () => {
       const all = Array.from({ length: lasts }, (_, t) => draw(t))
       assert.ok(new Set(all.map(parts => String(headOf(parts)))).size > 1, `${what}: the head doesn't move`)
       assert.equal(new Set(all.map(parts => JSON.stringify(parts.filter(([, , , , color]) => color === '#3f3b3a')))).size, 1, what)
+    }
+  })
+})
+
+describe('what they wear', () => {
+  const wearing = (outfit, arriving) => frame('idle', 5, 0, undefined, ALONE, 0, undefined, false, { outfit, ...(arriving && { arriving }) })
+  /** Upstream has him at 12 from the left, after a margin of 12. */
+  const LEFT = 24
+  const everything = Object.entries(WARDROBE).flatMap(([slot, shelf]) => Object.keys(shelf).map(name => ({ [slot]: name })))
+  /** What is on top at a place, in half pixels. */
+  const at = (parts, x, y) => inkOf(parts.findLast(([a, b, w, h]) => x >= a && x < a + w && y >= b && y < b + h)?.[4] ?? '#000000')
+
+  test('every piece, on everyone, is inside the picture at rest and at each computer', () => {
+    for (const { id } of CHARACTERS) for (const outfit of everything) {
+      become(id)
+      const all = [wearing(outfit), ...[0, 1, 2, 3, 4].map(computer => frame('code', 9, computer, { act: 'code', t: 9 }, ALONE, 0, undefined, false, { outfit }))]
+      for (const part of all.flat()) {
+        const [, y, w, h, color] = part
+        assert.ok(part.slice(0, 4).every(Number.isFinite) && w > 0 && h > 0 && y >= 0 && y + h <= HEIGHT, `${id} in ${JSON.stringify(outfit)}: ${part}`)
+        assert.match(inkOf(color), /^#[0-9a-f]{6}$/i)
+        assert.ok(!THEIRS.has(inkOf(color).toLowerCase()), `${id} in ${JSON.stringify(outfit)} has upstream's colour`)
+      }
+    }
+  })
+  test('all of it is out of sight before it pops up, whatever they have on', () => {
+    const which = ARRIVALS.findIndex(({ name }) => name === 'Pops up and waves')
+    for (const { id } of CHARACTERS) for (const outfit of everything) {
+      become(id)
+      const top = Math.min(HEIGHT, ...wearing(outfit, { which, t: 0 }).map(([, y]) => y))
+      assert.ok(top >= HEIGHT - 0.5, `${id} in ${JSON.stringify(outfit)}: ${top}`)
+    }
+  })
+  test('clothes stay under the chin and off the paws of whoever has those', () => {
+    for (const { id, isBird } of CHARACTERS) {
+      if (isBird) continue
+      become(id)
+      const [bare, dressed] = [wearing({}), wearing({ clothes: 'suit' })]
+      const isSame = y => Array.from({ length: 48 }, (_, i) => LEFT - 12 + i / 2 + 0.25).every(x => at(bare, x, y) === at(dressed, x, y))
+      const changed = Array.from({ length: 40 }, (_, i) => 28 + i / 2 + 0.25).filter(y => !isSame(y))
+      assert.ok(changed.length > 0 && changed[0] >= 40 && changed.at(-1) < 46.5, `${id}: ${changed}`)
+    }
+  })
+  test('a sleeve goes along with the arm to the keys', () => {
+    for (const { id } of CHARACTERS) {
+      become(id)
+      const suited = frame('code', 9, 0, { act: 'code', t: 9 }, ALONE, 0, undefined, false, { outfit: { clothes: 'suit' } })
+      assert.ok(suited.some(([x, , w, , color]) => color === '#3f4c6b' && x + w >= LEFT + 12), id)
     }
   })
 })
