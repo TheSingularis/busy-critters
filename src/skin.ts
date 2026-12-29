@@ -28,6 +28,8 @@ export const put = (x: number, y: number, w: number, h: number, color: string): 
 export const r = (x: number, y: number, w: number, h: number, color: string): void => {
   const { iris, foot, accent, rim, small } = current()
   if (color === up.INK && w === 2 && h === 4 && iris !== undefined) up.r(x - 1, y, 4, 4, iris)
+  // His toes, sitting on the floor: he has feet of his own now.
+  if (build !== 'old' && !isBird() && color === HAND && w === 5 && h === 2 && y === 46) return
   if (color !== CLAY) return up.r(x, y, w, h, color)
   if (build !== 'old' && w === 2 && y === 43 && h <= 5) return newFoot(step++ % 4, x, y, h)
   if ((w === 1 && h >= 2 && h <= 3) || (w === 2 && h >= 2 && h <= 5 && (h > 2 || y === 43))) return up.r(x, y, w, h, foot)
@@ -39,15 +41,115 @@ export const r = (x: number, y: number, w: number, h: number, color: string): vo
 }
 
 
-// ---- PROTOTYPE of other builds: 'old', 'stand' or 'sit' ----
-let build: 'old' | 'stand' | 'sit' = 'old'
-export const setBuild = (to: 'old' | 'stand' | 'sit'): void => void (build = to)
+// ---- PROTOTYPE of other builds ----
+type Build = 'old' | 'hind' | 'fours' | 'turned'
+let build: Build = 'old'
+type Way = 'sit' | 'stand' | 'work'
+/** Whether he sits, is on his feet, or is on his feet with one paw on the keys. */
+let way: Way = 'sit'
+export const setBuild = (to: Build, how: Way = 'sit'): void => {
+  build = to
+  way = how
+}
+/**
+ * Him on his feet: from how far left of his head and how far under its top, then a letter for each pixel. b coat, s shade,
+ * l light, c chest, m marking, k line, p paw, q a paw on the far side, f a leg on the far side, t tail, e its tip.
+ */
+type Sprite = { x: number; y: number; rows: readonly string[] }
+const HIND = [
+  '......sbbbccccccccbbbs......',
+  '.....sbbbbbccccccbbbbbs.....',
+  '....mmbsbbbbccccbbbbsbmm....',
+  '....sbbsbbbbbccbbbbbsbbs....',
+  '....pppsbbbbbbbbbbbbsppp....',
+  '.......sbbbbbssbbbbbs.......',
+  '.......mmbbbs..sbbbmm.......',
+  '......pppppp....pppppp......',
+]
+const FOURS = [
+  'ee..................................',
+  'tt..................................',
+  'tt..................................',
+  '.tt...bbbbbbb.......................',
+  '.tttbbbmbbmbbb......................',
+  '..ttbbbmbbmbbmb.....................',
+  '...sbbbmbbmbbmbbbbbbbbbbbbbbbb......',
+  '...sbbbmbbmbbmbbbbbbbbbbbbbbbb......',
+  '...sbbbbbbmbbmbbmbbbbbbcccccbbs.....',
+  '...sbbbbbbbbbmbbmbbbbbbbccccbbs.....',
+  '...sbbmbbsbbbbbbmbbbbbsbbccbbbs.....',
+  '...sbbbbbsslllllllllbbsbbbbbbs......',
+  '....sbmbs.ffflllll..sbbbbsfff.......',
+  '....sbbs..fff.......sbmbs.fff.......',
+  '....sbbbs.fff.......sbbbs.fff.......',
+  '....ppppp.qqqq......ppppp.qqqq......',
+]
+const TURNED = [
+  '......sbbbbbbbcccccbs.......',
+  '.....sbbbbbbbbbcccccbs......',
+  '....mmmbbbbsbbbbccccbs......',
+  '...sbbbbbbbsbbbbscccbs......',
+  '...mmmmbbbbssbbppplbbs......',
+  '...sbbbbsssssbbpppbbs.......',
+  '...ssbbsbbbbbbs.fffs........',
+  '....ssspppppppp.qqqqq.......',
+]
+const STANDS: Readonly<Record<Exclude<Build, 'old'>, { stand: Sprite; work: Sprite; hasTail?: boolean }>> = {
+  // The arm on the keys is drawn with its paw, so it is missing here.
+  hind: { stand: { x: -2, y: 12, rows: HIND }, work: { x: -2, y: 12, rows: HIND.map((row, j) => (j < 2 ? row : `${row.slice(0, 20)}${j < 7 ? 's' : row.slice(20, 21)}${j === 7 ? row.slice(21) : ''}`)) } },
+  fours: { stand: { x: -14, y: 4, rows: FOURS }, work: { x: -14, y: 4, rows: FOURS.map((row, j) => (j < 11 ? row : j === 11 ? '...sbbbbbsslllllllllbbbbbbbbs' : `${row.slice(0, 19)}.......${row.slice(26)}`)) }, hasTail: true },
+  turned: { stand: { x: -2, y: 12, rows: TURNED }, work: { x: -2, y: 12, rows: TURNED.map((row, j) => (j === 2 ? '....mmmbbbbbbbbbccccbs......' : j === 3 ? '...sbbbbbbbbbbbbbcccbs......' : j === 4 ? '...mmmmbbbbbbbbbblcbbs......' : j === 5 ? '...sbbbbsssssbbbbbbbs.......' : row)) } },
+}
+const mix = (a: string, b: string, much: number): string =>
+  `#${[1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - much) + parseInt(b.slice(i, i + 2), 16) * much).toString(16).padStart(2, '0')).join('')}`
+/** What he is painted with, from the few colours every character has. */
+const paints = (): Readonly<Record<string, string>> => {
+  const { body: coat, hand: dark, sock = dark, chest = mix(coat, '#ffffff', 0.3), tail = dark, tip = tail, shade = mix(coat, dark, 0.6) } = current()
+  const far = mix(shade, '#000000', 0.12)
+  const inks = { b: CLAY, s: shade, l: mix(chest, coat, 0.4), c: chest, k: far, f: far, p: sock, q: mix(sock, '#000000', 0.18), t: tail, e: tip }
+
+  return up.isBack() ? { ...inks, c: CLAY, l: CLAY } : inks
+}
+/** Sitting: haunches at the sides, and front paws together in the middle. */
+const sitting = (d: Draw, isReaching = false): void => {
+  const { sock = HAND, chest } = current()
+  d(4, 12, 16, 2, CLAY)
+  d(3, 14, 18, 2, CLAY)
+  d(2, 15, 20, 5, CLAY)
+  d(1, 16, 22, 4, CLAY)
+  if (up.isBack()) return
+  if (current().id === 'dog' && chest !== undefined) d(8, 12, 8, 4, chest)
+  const lines = isReaching ? [7, 11.75] : [7, 11.75, 16.5]
+  lines.forEach(a => d(a, CHIN + 1.5, 0.5, 6.5, HAND))
+  ;[1, 18].forEach(a => d(a, 19, 5, 1, sock))
+  d(7.5, 18, 4.25, 2, sock)
+  if (!isReaching) d(12.25, 18, 4.25, 2, sock)
+}
+const standing = (d: Draw, { x, y, rows }: Sprite): void => {
+  const { marks = [CLAY, CLAY], hand: dark, id } = current()
+  const inks = paints()
+  const hasOwnTail = ['dog', 'rabbit'].includes(id)
+  rows.forEach((row, j) => {
+    for (const run of row.matchAll(/([^.])\1*/g)) {
+      const letter = run[1]!
+      if (hasOwnTail && 'te'.includes(letter)) continue
+      d(run.index + x, y + j, run[0].length, 1, letter === 'm' ? id === 'calico' ? CLAY : marks[run.index < row.length / 2 ? 0 : 1]! : inks[letter]!)
+    }
+  })
+  // Patches, for a coat that has them.
+  const spots = { hind: [[4, 14, 4, 2], [14, 17, 4, 2]], fours: [[-9, 7, 6, 4], [1, 12, 6, 3]], turned: [[3, 14, 5, 3], [10, 17, 3, 2]] } as const
+  if (id === 'calico' && build !== 'old') spots[build].forEach(([a, b, w, h], i) => d(a, b, w, h, marks[1 - i]!))
+  if (id === 'dog' && build === 'fours') d(-8, 7, 7, 3, dark)
+  // Toes.
+  for (const run of rows.at(-1)!.matchAll(/p+/g)) [2, 3.5].forEach(a => d(run.index + x + run[0].length - a, y + rows.length - 0.5, 0.5, 0.5, mix(current().sock ?? dark, '#000000', 0.3)))
+}
 /** How far down his chin is. */
 const CHIN = 12
 type Arm = { at: number; n: number; y: number; isRight: boolean; parts: up.Part[] }
 let arms: Arm[] = []
 let folded: boolean[] = []
-let wasSat = false
+let sat = 0
+let hadLegs = false
 let step = 0
 const isOwl = (): boolean => current().id === 'owl'
 const isBird = (): boolean => isOwl() || current().id === 'penguin'
@@ -62,16 +164,21 @@ const shape = (x: number, y: number, h: number): void => {
     top(d)
     return
   }
-  const inset = build === 'sit' ? 4 : 5
-  behind?.((a, b, w, down, color) => d(a + (isBird() ? 0 : inset), b, w, down, color), h + (h >= 13 && h <= 16 ? 2 : 0))
+  const isUp = step > 0 && way !== 'sit' && !isBird()
+  const sprite = !isUp ? undefined : STANDS[build]
+  if (sprite?.hasTail !== true || ['dog', 'rabbit'].includes(current().id)) behind?.((a, b, w, down, color) => d(a + (isBird() ? 0 : sprite?.hasTail === true ? (current().id === 'dog' ? -7 : -10) : 3), b - (sprite?.hasTail === true ? (current().id === 'dog' ? 6 : 5) : 0), w, down, color), h + (h >= 13 && h <= 16 ? 2 : 0))
   if (isBird()) {
     // One egg from head to foot.
     d(0, 2, 24, h - 3, CLAY)
     d(1, 1, 22, h - 1, CLAY)
     d(2, 0, 20, h, CLAY)
   } else {
-    if (h > CHIN) d(inset, CHIN - 1, 24 - inset * 2, h - CHIN + 1, CLAY)
-    if (build === 'sit' && h > CHIN + 2) d(inset - 1, CHIN + 2, 26 - inset * 2, h - CHIN - 2, CLAY)
+    d(5, CHIN - 2, 14, 2, CLAY)
+    const by = step > 0 ? h - 16 : 0
+    const at: Draw = (a, b, w, down, color) => d(a, b + by, w, down, color)
+    const sits = (): void => (sprite === undefined ? sitting(at) : standing(at, way === 'work' ? sprite.work : sprite.stand))
+    if (step > 0) sits()
+    else up.within(x - 4, y, x + 28, y + Math.max(h, h > 16 ? 20 : h), sits)
     // Ears at the very sides go straight down into his cheeks.
     const high = current().ears[0]?.[0] === 0 ? 1 : 2
     d(0, high, 24, CHIN - 2 - high, CLAY)
@@ -86,7 +193,7 @@ const settle = (x: number, y: number): void => {
     if (parts !== paint.parts) continue
     const up = Math.max(0, y + 8 - armY)
     const down = Math.max(0, 4 - up)
-    const isHidden = up < 1 && (isBird() || (build === 'sit' && step > 0))
+    const isHidden = up < 1 && (isBird() || step > 0)
     const into = isHidden ? 9 : Math.max(0, 3 - up * 0.75)
     if (isHidden && isBird()) folded.push(isRight)
     for (let i = at; i < at + n; i++) {
@@ -102,15 +209,13 @@ export const body = (at: number, high: number, h = 16): void => {
   folded = []
   if (build !== 'old') settle(x, y)
   const hasLegs = build !== 'old' && step > 0
-  wasSat = build === 'sit' && step > 0 && !isBird()
-  step = 0
+  hadLegs = hasLegs
+  sat = hasLegs ? tall - 16 : 0
   if (rim !== undefined) up.drawnBy(() => shape(x, y, tall)).forEach(([a, b, w, down]) => up.put(a - 0.5, b - 0.5, w + 1, down + 1, rim))
   shape(x, y, tall)
+  step = 0
   // No line between him and his legs.
-  if (hasLegs && rim !== undefined) {
-    const [a, w] = isBird() ? [1, 22] : wasSat ? [3, 18] : [5, 14]
-    from(x, y)(a, tall - 1, w, 1.5, CLAY)
-  }
+  if (hasLegs && rim !== undefined && isBird()) from(x, y)(1, tall - 1, 22, 1.5, CLAY)
   paint.head = [x, y]
   if (dressed.hat !== undefined) Object.assign(dressed.hat, { x, y })
   if (up.isBack()) {
@@ -118,12 +223,8 @@ export const body = (at: number, high: number, h = 16): void => {
   } else {
     const isWhole = build === 'old' || isBird()
     up.within(x, y - current().tall, x + 24, y + (isWhole ? tall : CHIN), () => front(from(x + paint.turned, y), tall))
-    if (!isWhole && tall > CHIN) {
-      const d = from(x + paint.turned, y)
-      const { chest } = current()
-      if (chest !== undefined) up.within(x + 5, y, x + 19, y + tall, () => d(8, CHIN, 8, tall - CHIN, chest))
-      up.within(x + 3, y, x + 21, y + tall, () => d(3, CHIN, 18, 0.5, HAND))
-    }
+    // The shadow of his chin.
+    if (!isWhole && tall > CHIN) from(x, y)(4, CHIN, 16, 0.5, mix(current().body, current().hand, 0.8))
   }
   // Wings, folded against his sides.
   folded.forEach(isRight => {
@@ -131,11 +232,6 @@ export const body = (at: number, high: number, h = 16): void => {
     d(isRight ? 21 : 0, 9, 3, tall - 11, HAND)
     d(isRight ? 22 : 0, tall - 2, 2, 1, HAND)
   })
-  if (wasSat && !up.isBack()) {
-    // His front legs, side by side in front of him.
-    const d = from(x + paint.turned, y)
-    ;[7, 11.75, 16.5].forEach(a => d(a, CHIN + 1.5, 0.5, tall - CHIN, HAND))
-  }
   over?.(from(x, y))
   dressed.body?.(x, y, tall)
 }
@@ -156,7 +252,7 @@ export const stub = (x: number, y: number, isRight = false): void => {
 /** One of the four that upstream draws. Two are left, with the rest of the body over them. */
 const newFoot = (i: number, x: number, y: number, h: number): void => {
   if (i === 1 || i === 2) return
-  const { foot, rim, sock = foot } = current()
+  const { foot, rim } = current()
   const isLeft = i === 0
   const base = x - (isLeft ? 2 : 20)
   const lifted = 5 - h
@@ -178,28 +274,6 @@ const newFoot = (i: number, x: number, y: number, h: number): void => {
     ;[0, 2, 4].forEach(toe => put(a + toe, 4 - lifted, 1, 1, foot))
     return
   }
-  if (build === 'stand') {
-    const a = isLeft ? 5 : 13
-    line(a, 0, 6, 5 - lifted)
-    put(a, 0, 6, 5 - lifted, CLAY)
-    line(a - (isLeft ? 1 : 0), 3 - lifted, 7, 2)
-    put(a - (isLeft ? 1 : 0), 3 - lifted, 7, 2, sock)
-    if (isLeft) put(10, 0, 4, 2, CLAY)
-    return
-  }
-  // Haunches at the sides, and front paws together in the middle.
-  if (isLeft) {
-    line(2, 0, 20, 4.5)
-    line(1, 1, 22, 3.5)
-    put(2, 0, 20, 5, CLAY)
-    put(1, 1, 22, 4, CLAY)
-    up.put(base + 7, y, 0.5, 5, HAND)
-    up.put(base + 16.5, y, 0.5, 5, HAND)
-    put(1, 4, 5, 1, sock)
-    put(18, 4, 5, 1, sock)
-  }
-  up.put(base + (isLeft ? 7.5 : 12), y + 3 - lifted, 4.5, 2, sock)
-  if (!isLeft) up.put(base + 11.75, y, 0.5, 5, HAND)
 }
 export const legs = (x: number, y: number): void => {
   if (build === 'old') return [2, 6, 16, 20].forEach(q => up.r(x + q, y - 1, 2, 5, current().foot))
@@ -209,14 +283,38 @@ export const legs = (x: number, y: number): void => {
 export const hand = (x: number, y: number): void => {
   const [left, top] = paint.head
   const [across, down] = [x - left, y - paint.shrug - top]
+  const { rim, body: coat, hand: dark, sock = dark, shade = mix(coat, dark, 0.55) } = current()
   // The arm it is on, from under his chin.
   if (build !== 'old' && across >= 22 && across <= 30 && down >= 5 && down <= 13) {
-    const { rim } = current()
-    const parts = [[left + 18, top + CHIN, 7, 3], [left + 23, Math.max(top + down + 2, top + 10), x - left - 21, 3]] as const
-    if (rim !== undefined) parts.forEach(([a, b, w, h]) => up.put(Math.round(a) - 0.5, Math.round(b) - 0.5, Math.round(w) + 1, h + 1, rim))
-    parts.forEach(([a, b, w, h]) => up.r(a, b, w, h, CLAY))
+    const far = Math.round(across)
+    const d = from(left, top)
+    if (!isBird()) {
+      const isUp = way !== 'sit' && hadLegs
+      if (!isUp) up.within(left - 4, top + CHIN + 0.5, left + 28, top + 24, () => sitting((a, b, w, h, color) => d(a, b + sat, w, h, color), true))
+    }
+    const high = Math.min(CHIN - 1, Math.round(down) + 1)
+    if (isBird()) {
+      const parts = [[18, CHIN, 7, 3], [23, high, far - 21, 3]] as const
+      if (rim !== undefined) parts.forEach(([a, b, w, h]) => d(a - 0.5, b - 0.5, w + 1, h + 1, rim))
+      parts.forEach(([a, b, w, h]) => d(a, b, w, h, CLAY))
+    } else {
+      // Out from under his cheek: the shoulder, then down to the keys.
+      const parts = [[15, CHIN + 1, 7, 4], [20, CHIN, 5, 4], [24, high, far - 23, 4]] as const
+      if (rim !== undefined) parts.slice(1).forEach(([a, b, w, h]) => d(Math.max(a, 21), b - (a > 23 ? 0.5 : 0), w + 0.5 - Math.max(0, 21 - a), h + 0.5, rim))
+      parts.forEach(([a, b, w, h]) => d(a, b, w, h, CLAY))
+      parts.forEach(([a, b, w, h], i) => d(a, b + h - 1, w - (i < 2 ? 1 : 0), 1, shade))
+    }
   }
-  up.r(x, y - paint.shrug, 4, 4, HAND)
+  if (build === 'old' || isBird()) return up.r(x, y - paint.shrug, 4, 4, HAND)
+  // A paw: round, with toes.
+  const p = from(Math.round(x), Math.round(y - paint.shrug))
+  if (rim !== undefined) {
+    p(-0.5, 0, 5, 4, rim)
+    p(0, -0.5, 4, 5, rim)
+  }
+  p(0, 0.5, 4.5, 3, sock)
+  p(0.5, 0, 3.5, 4, sock)
+  ;[1.5, 2.5].forEach(a => p(a, 2.5, 0.5, 1.5, mix(sock, '#000000', 0.3)))
 }
 
 /** How often there was a nose: an answer to a click draws the eyes from inside these, and then there is one already. */
