@@ -69,6 +69,11 @@ describe('head and body', () => {
     }
     assert.ok(seen > 1000, `${seen}`)
   })
+  for (const { id, name, chest } of CHARACTERS) if (chest !== undefined) test(`${name} has the same chest at every computer that doesn't hide it, and beside them`, () => {
+    become(id)
+    for (const { name: what, lasts, draw } of ANIMATIONS) if (/computer [1-4]$|^(ponder|sleep|idle|Sways|Yawns|Stretches|Waves|Taps|Goes|Balances)/.test(what)) for (let t = 0; t < lasts; t++)
+      assert.ok(draw(t).some(([, , w, , color]) => color === chest && w >= 4), `${what} at ${t}`)
+  })
   test('the tail stays with the body while the head moves', () => {
     become('calico')
     for (const what of ['command, computer 1', 'command, computer 3', 'command, computer 4', 'command, computer 5', 'Sways', 'Yawns', 'Stretches', 'Hums a tune']) {

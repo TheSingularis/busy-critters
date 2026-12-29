@@ -19,10 +19,8 @@ export type Character = {
   chest?: string
   shade?: string
   marks?: string
-  /** What is on his chest as he sits, seen from the front. */
-  bib?: string
-  /** Patches on him as he stands, from the top left of his head. */
-  spots?: readonly (readonly [x: number, y: number, w: number, h: number, color: string])[]
+  /** Patches on him, from the top left of his head. */
+  spots?: Readonly<Record<'sits' | 'stands', readonly (readonly [x: number, y: number, w: number, h: number, color: string])[]>>
   /** All one round body, with wings for arms and two small feet. The others have a head, and sit under it. */
   isBird?: true
   /** A thin line around him, for a coat that would be lost on a light or a dark page. */
@@ -93,7 +91,7 @@ const cat = (coat: Coat): Character => {
     chest,
     ...(shade !== undefined && { shade }),
     ...(stripe !== undefined && { marks: stripe }),
-    ...(patches !== undefined && { spots: [[3, 14, 5, 3, patches[0]], [10, 17, 3, 2, patches[1]]] as const }),
+    ...(patches !== undefined && { spots: { sits: [[2, 15, 4, 3, patches[0]], [18, 16, 4, 2, patches[1]]], stands: [[3, 14, 5, 3, patches[0]], [10, 17, 3, 2, patches[1]]] } as const }),
     iris,
     ...(rim !== undefined && { rim }),
     ...(lid !== undefined && { lid }),
@@ -164,7 +162,6 @@ export const CHARACTERS: readonly [Character, ...Character[]] = [
     accent: '#a87b40',
     paw: '#f3e6cf',
     chest: '#f3e6cf',
-    bib: '#f3e6cf',
     tall: 0,
     ears: [],
     behind: (d, h) => {

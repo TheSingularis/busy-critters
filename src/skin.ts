@@ -75,8 +75,8 @@ const mix = (a: string, b: string, much: number): string =>
 const CHIN = 12
 /**
  * Him on his feet, half turned to his screen, from 2 pixels left of his head and from his chin down. b coat, s shade,
- * c chest, m marking, p paw, and what is on his far side: f a leg, q its paw. There is one with an arm that hangs, and one
- * for when that arm is up or on the keys.
+ * c chest, m marking, p paw, and what is on his far side: f a leg, q its paw. There is one with an arm that hangs, one
+ * for when that arm is up or on the keys, and one for when both are, which leaves only his back feet under him.
  */
 const UP = [
   '......sbbbbbbbcccccbs.......',
@@ -89,6 +89,7 @@ const UP = [
   '....ssspppppppp.qqqqq.......',
 ] as const
 const REACHING = UP.map((row, j) => ['....mmmbbbbbbbbbccccbs......', '...sbbbbbbbbbbbbbcccbs......', '...mmmmbbbbbbbbbblcbbs......', '...sbbbbsssssbbbbbbbs.......'][j - 2] ?? row)
+const BOTH_UP = [...REACHING.slice(0, 6), '...ssbbsbbbbbbssss..........', '....ssspppppppp.qqq.........']
 type Rows = readonly string[]
 
 type Arm = { x: number; y: number; isRight: boolean }
@@ -113,23 +114,37 @@ const foot = (x: number, h: number): void => {
 }
 export const legs = (x: number, y: number): void => void Object.assign(now(), { feet: [0, 0, 0, 0], stands: [Math.round(x), Math.round(y) + 4] })
 
+/** Two short lines between the toes of a paw. */
+const toes = (d: Draw, x: number, y: number, long = 0.5): void => {
+  const { hand: dark, paw = dark } = current()
+  ;[0, 1.25].forEach(a => d(x + a, y, 0.5, long, mix(paw, '#000000', 0.3)))
+}
 const sitting = (d: Draw, feet: readonly number[], isLeftUp: boolean, isRightUp: boolean): void => {
-  const { paw, bib } = current()
+  const { paw = HAND, chest, marks, spots } = current()
   d(4, 12, 16, 2, CLAY)
   d(3, 14, 18, 1, CLAY)
   d(2, 15, 20, 5, CLAY)
   d(1, 16, 22, 4, CLAY)
   if (up.isBack()) return
-  if (bib !== undefined) d(8, 12, 8, 4, bib)
+  if (marks !== undefined) [16, 18].forEach((y, i) => {
+    d(2 - i, y, 3, 1, marks)
+    d(19 + i, y, 3, 1, marks)
+  })
+  spots?.sits.forEach(([x, y, w, h, color]) => d(x, y, w, h, color))
+  if (chest !== undefined) [[7, 10], [8, 8], [9, 6]].forEach(([x = 0, w = 0], i) => d(x, CHIN + i, w, 1, chest))
   if (!isLeftUp) d(7, 13.5, 0.5, 6.5, HAND)
-  if (!isLeftUp || !isRightUp) d(11.75, 13.5, 0.5, 6.5, HAND)
+  if (!isLeftUp || !isRightUp) d(11.75, 15, 0.5, 5, HAND)
   if (!isRightUp) d(16.5, 13.5, 0.5, 6.5, HAND)
-  ;[1, 18].forEach(x => d(x, 19, 5, 1, paw ?? HAND))
-  if (!isLeftUp) d(7.5, 18 - Math.max(feet[0] ?? 0, feet[1] ?? 0) / 2, 4.25, 2, paw ?? HAND)
-  if (!isRightUp) d(12.25, 18 - Math.max(feet[2] ?? 0, feet[3] ?? 0) / 2, 4.25, 2, paw ?? HAND)
+  ;[1, 18].forEach(x => d(x, 19, 5, 1, paw))
+  ;[isLeftUp, isRightUp].forEach((isUp, i) => {
+    if (isUp) return
+    const [x, y] = [i === 0 ? 7.5 : 12.25, 18 - Math.max(feet[i * 2] ?? 0, feet[i * 2 + 1] ?? 0) / 2]
+    d(x, y, 4.25, 2, paw)
+    toes(d, x + 1.25, y + 1.5)
+  })
 }
 const standing = (d: Draw, rows: Rows, feet: readonly number[]): void => {
-  const { body: coat, hand: dark, paw = dark, chest = coat, marks = CLAY, spots = [], shade = mix(coat, dark, 0.6) } = current()
+  const { body: coat, hand: dark, paw = dark, chest = coat, marks = CLAY, spots, shade = mix(coat, dark, 0.6) } = current()
   const inks: Readonly<Record<string, string>> = { b: CLAY, s: shade, l: mix(chest, coat, 0.4), c: chest, m: marks, p: paw, f: mix(shade, '#000000', 0.12), q: mix(paw, '#000000', 0.18) }
   const lift = { p: Math.max(feet[0] ?? 0, feet[1] ?? 0), q: Math.max(feet[2] ?? 0, feet[3] ?? 0) }
   rows.forEach((row, j) => {
@@ -140,16 +155,16 @@ const standing = (d: Draw, rows: Rows, feet: readonly number[]): void => {
     }
   })
   if (up.isBack()) return
-  spots.forEach(([x, y, w, h, color]) => d(x, y, w, h, color))
-  ;[9, 11].forEach(x => d(x, CHIN + 7.5 - (lift.p >= 1 ? 1 : 0), 0.5, 0.5, mix(paw, '#000000', 0.3)))
+  spots?.stands.forEach(([x, y, w, h, color]) => d(x, y, w, h, color))
+  toes(d, 9.5, CHIN + 7.5 - (lift.p >= 1 ? 1 : 0))
 }
 /** All of him under his chin. His neck reaches up to his head if that is `by` higher than when he is at rest. */
 const rest = (d: Draw, by: number, isUp: boolean, draw: () => void): void => {
-  const { chest, bib } = current()
+  const { chest } = current()
   if (by > 0) {
     d(5, CHIN - by - 1, 13, by + 1, CLAY)
-    const [x, w, color] = isUp ? [12, 5, chest] : [8, 8, bib]
-    if (color !== undefined && !up.isBack()) d(x, CHIN - by, w, by, color)
+    const [x, w] = isUp ? [12, 5] : [7, 10]
+    if (chest !== undefined && !up.isBack()) d(x, CHIN - by, w, by, chest)
   }
   draw()
 }
@@ -179,15 +194,15 @@ const shape = ([x, y]: readonly [number, number], core: readonly [number, number
 /** How far in from where upstream has it an arm is, that is so far up. It has to come out from behind ears that hang down. */
 const inward = (raised: number): number => Math.max(current().over === undefined ? 0 : -3, 3 - raised * 0.75)
 /** Draws an arm so far in and down from where upstream has it. Answers where its pieces are. */
-const drawArm = ({ x, y, isRight }: Arm, into: number, down: number): { at: number; n: number } => {
+const drawArm = ({ x, y, isRight }: Arm, into: number, down: number, hasPaw = true): { at: number; n: number } => {
   const [left, top] = [Math.round(x + (isRight ? -into : into)), Math.round(y + down)]
   const { rim, paw = HAND } = current()
   const at = paint.parts.length
   up.r(left, top, 5, 4, CLAY)
   // Upstream moves whatever counts as a sleeve along with the arm, and that is how its paw waves too.
   const { length } = paint.parts
-  up.r(left + (isRight ? 1 : 0), top + 3, 4, 2, paw)
-  if (rim !== undefined) [top - 0.5, top + 5].forEach(y => up.put(left + (isRight ? 1 : 0), y, 4, 0.5, rim))
+  if (hasPaw) up.r(left + (isRight ? 1 : 0), top + 3, 4, 2, paw)
+  if (rim !== undefined) [top - 0.5, top + (hasPaw ? 5 : 4)].forEach(y => up.put(left + (isRight ? 1 : 0), y, 4, 0.5, rim))
   dressed.arm?.(left, top, isRight)
   dressed.sleeve = paint.parts.length - length
 
@@ -224,6 +239,8 @@ export const body = (at: number, high: number, h = 16): void => {
   const by = core[1] - y
   // He gets up to work, to go somewhere, and to jump.
   const isUp = stands !== undefined && (isAtKeys || middle !== 12 || paint.drop <= -2)
+  // At the laptop one paw is always on the keys.
+  const isTyping = isAtKeys && floor === 48
   let resting: (typeof last)['arm']
   // His head goes down a little as he breathes, which leaves both his arms as much higher.
   const isBreathing = arms.length === 2 && arms.every(arm => arm.y === arms[0]?.y && y + 8 - arm.y < 1.5)
@@ -232,17 +249,18 @@ export const body = (at: number, high: number, h = 16): void => {
     if (arm === undefined) return false
     const raised = isBreathing ? 0 : y + 8 - arm.y
     const isOut = raised >= RAISED || raised <= -0.5
-    const drawn = drawArm(arm, ...placeOf(raised, isBehind))
+    const drawn = drawArm(arm, ...placeOf(raised, isBehind), !isBehind)
     if (isRight && !isOut && !isBehind) resting = { ...arm, ...drawn }
 
-    return isOut
+    // Behind a keyboard both are on the keys, with paws that come later, and neither is under him.
+    return isOut || isBehind || (isRight && isTyping)
   })
   last = { core, by, isUp, arm: resting, isOnFloor: stands === undefined && !isLid && middle === 10 }
   drawing = { arms: [], feet: [], isAtKeys: false }
 
   const under = (d: Draw): void => {
     if (isBird) return stands === undefined ? undefined : birdFeet(d, tall, feet)
-    rest(d, by, isUp, () => (isUp ? standing(d, right ? REACHING : UP, feet) : sitting(d, feet, left, right)))
+    rest(d, by, isUp, () => (isUp ? standing(d, left && right ? BOTH_UP : right ? REACHING : UP, feet) : sitting(d, feet, left, right)))
   }
   if (rim !== undefined) up.drawnBy(() => shape([x, y], core, tall, under)).forEach(([a, b, w, down]) => up.put(a - 0.5, b - 0.5, w + 1, down + 1, rim))
   shape([x, y], core, tall, under)
@@ -258,7 +276,7 @@ export const body = (at: number, high: number, h = 16): void => {
   }
   // Wings, folded against his sides while they aren't up.
   if (isBird) [left, right].forEach((isOut, i) => {
-    if (isOut || isBehind) return
+    if (isOut) return
     d(i === 0 ? 0 : 21, 9, 3, tall - 11, HAND)
     d(i === 0 ? 0 : 22, tall - 2, 2, 1, HAND)
   })
@@ -293,7 +311,13 @@ export const hand = (x: number, y: number): void => {
       d(from, b - (a > 22 ? 0.5 : 0), a + w + 0.5 - from, h + (a > 22 ? 1 : 0.5), rim)
     })
     arm.forEach(([a, b, w, h]) => d(a, b, w, h, CLAY))
-    if (isBird !== true) arm.forEach(([a, b, w, h], i) => d(a, b + h - 1, w - (i < 2 ? 1 : 0), 1, shade))
+    if (isBird !== true) {
+      // The corners between his cheek, his neck and his arm.
+      const corner = Math.max(CHIN - 2, high)
+      d(21, corner, 3, Math.max(1, elbow - corner), CLAY)
+      d(18, CHIN + 0.5, 3, Math.max(0, by) + 1, CLAY)
+      arm.forEach(([a, b, w, h], i) => d(a, b + h - 1, w - (i < 2 ? 1 : 0), 1, shade))
+    }
   }
   if (isBird === true) return up.r(x, y - paint.shrug, 4, 4, HAND)
   // A paw, with toes.
@@ -304,7 +328,7 @@ export const hand = (x: number, y: number): void => {
   }
   p(0, 0.5, 4, 3, paw)
   p(0.5, 0, 3, 4, paw)
-  ;[1.25, 2.25].forEach(a => p(a, 2.5, 0.5, 1.5, mix(paw, '#000000', 0.3)))
+  toes(p, 1, 2.5, 1.5)
 }
 
 /** An arm that has just gone up from where it was out of sight comes out beside his cheek. `length` is what there was before his eyes. */
