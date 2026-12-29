@@ -27,7 +27,7 @@ The page's console has a command, `busyCritters()`, for reports of problems. It 
 ChatGPT, Gemini, Grok and Open WebUI are off until you turn them on. Your browser then asks you to allow that site. When you turn a site off, the extension gives back its access.
 
 - **ChatGPT and Gemini:** The extension looks only at the page: the message box, the stop button, how much text there is, and on ChatGPT a few status words such as "Searching the web". It does not read what the site sends or receives.
-- **Grok and Open WebUI:** The extension also reads a copy of what the page receives, inside your browser. It uses the types of events, the names of tools, the ids of chats, answers and helpers, and whether an answer finished, stopped or failed. It does not keep or pass on the text.
+- **Grok and Open WebUI:** The extension also reads a copy of what the page receives, inside your browser. It uses the types of events, the names of tools, the ids and times of chats, answers and helpers, whether one Grok Bot wrote to another, and whether an answer finished, stopped or failed. It does not keep or pass on the text.
 - **Open WebUI:** You can run Open WebUI at any address, so the browser's list of optional access has all sites. The extension asks only for the address that you type.
 
 ## What it stores

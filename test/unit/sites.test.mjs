@@ -84,6 +84,12 @@ describe('Grok', () => {
     for (const event of [says('response.created'), DONE]) one.hear(event)
     assert.equal(acts.at(-1), 'done 0')
   })
+  test('one that is left incomplete was stopped', () => {
+    const { at, one, take } = follow(Grok)
+    at.here = 'conv1'
+    for (const event of [attached('conv1'), says('response.created'), says('response.done', { response: { status: 'incomplete' } })]) one.hear(event)
+    assert.deepEqual(take(), ['start', 'end cut'])
+  })
   test('a command in the background', () => {
     const { at, one, take } = follow(Grok)
     at.here = 'conv1'
@@ -150,6 +156,52 @@ describe('Grok Bot', () => {
     at.here = 'https://grok.com/c/conv1'
     one.hear(upserted('bot2', true))
     assert.deepEqual(take(), [])
+  })
+  test('a turn as recorded, in which nothing but its status is set', () => {
+    const { at, one, take } = follow(Bots)
+    at.here = '/bot/bot1'
+    const status = { currentActivity: { kind: 'tool', tool: 'SetStatus', detail: 'PRIVATE' } }
+    for (const event of [upserted('bot1', true), { jsonrpc: '2.0', method: 'x', params: { v: 1, channel: 'hub:turn_started', event: { agentId: 'bot1' } } }, { jsonrpc: '2.0', id: 1, result: [bot('bot1', true)] }, upserted('bot1', true, { currentActivity: { kind: 'thinking' } }), upserted('bot1', true, status), upserted('bot1', true, { ...status, isComposingMessage: true }), upserted('bot1', false), upserted('bot1', false)]) one.hear(event)
+    assert.deepEqual(take(), ['start', 'tool SetStatus', 'result', 'text', 'end done'])
+  })
+  test('letters between bots are told once, and old ones not at all', () => {
+    const { at, one, take } = follow(Bots)
+    at.here = '/bot/bot1'
+    const entry = (id, more, age = 0) => ({ kind: 'message', id, role: 'assistant', content: 'PRIVATE', timestampMs: Date.now() - age, ...more })
+    const list = (...entries) => one.hear({ jsonrpc: '2.0', id: 1, result: { entries } })
+    const [to, from] = [{ toAgent: { id: 'bot2', name: 'PRIVATE', kind: 'agent' } }, { fromAgent: { id: 'bot2', name: 'PRIVATE' } }]
+    one.hear(upserted('bot1', true, { isComposingMessage: true }))
+    take()
+    list(entry('a', to, 3_600_000), entry('b', {}), { kind: 'send-message', id: 'c' })
+    assert.deepEqual(take(), [])
+    const now = [entry('d', to), entry('e', from)]
+    list(...now)
+    list(...now)
+    assert.deepEqual(take(), ['tool send_message', 'result', 'text', 'letter'])
+    // The other's own list has the same letter the other way round.
+    list(entry('f', { fromAgent: { id: 'bot1' } }))
+    assert.deepEqual(take(), [])
+  })
+  test('a connection that is soon back is not lost, and one that stays away is', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const { at, one, take, acts } = follow(Bots)
+    at.here = '/bot/bot1'
+    one.hear(upserted('bot1', true, { currentActivity: { kind: 'tool', tool: 'web_search' } }))
+    one.close()
+    t.mock.timers.tick(5000)
+    one.open()
+    t.mock.timers.tick(60_000)
+    assert.deepEqual(take(), ['start', 'tool web_search'])
+    // It was done in the meantime.
+    one.hear({ jsonrpc: '2.0', id: 1, result: [bot('bot1', false)] })
+    assert.deepEqual(take(), ['end done'])
+    one.hear(upserted('bot1', true))
+    one.close()
+    t.mock.timers.tick(31_000)
+    assert.deepEqual(take(), ['start', 'end offline'])
+    assert.equal(acts.at(-1), 'lost 0')
+    one.hear({ jsonrpc: '2.0', id: 1, result: [bot('bot1', true)] })
+    assert.deepEqual(take(), ['start'])
   })
   test('setting its status is no work of its own', () => assert.equal(actFor('SetStatus'), undefined))
 })

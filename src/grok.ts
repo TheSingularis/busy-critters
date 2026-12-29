@@ -1,7 +1,7 @@
 /**
  * Follows grok.com. One WebSocket carries Grok's own chats, one event at a time, and another says what each Grok Bot is at.
- * The names come from a recording of the real page of 29 December 2026. Stopping, a lost connection and approvals were not in
- * it, so for those the page's stop button counts. No page access here.
+ * The names come from two recordings of the real page of 29 December 2026. What arrives when someone stops an answer, and what a
+ * bot says when it waits for someone, were not in them. No page access here.
  */
 import { Chats } from './chats'
 import type { News } from './news'
@@ -52,7 +52,7 @@ export class Grok {
     else if (event.type === 'response.done') {
       const status = event.response?.status
       // A question ends the answer. He goes on waiting at the desk, as he does when he was stopped.
-      this.end(chat, this.asked.has(chat) || status === 'cancelled' ? 'cut' : status === 'failed' ? 'error' : 'done')
+      this.end(chat, this.asked.has(chat) || status === 'cancelled' || status === 'incomplete' ? 'cut' : status === 'failed' ? 'error' : 'done')
     } else if (event.type === 'task.backgrounded') chats.leave(chat, String(event.task_id), 'shell')
     else if (event.type === 'task.completed') chats.finish(chat, String(event.task_id), event.exit_code === 0 ? 'completed' : 'failed')
 
@@ -86,6 +86,12 @@ export class Grok {
   }
 }
 
+/** A bot's connection breaks now and then, and is back within seconds. After this long it is lost, in milliseconds. */
+const BACK_BY = 30_000
+/** What was said is sent again and again. A letter is new if it is not older than this, in milliseconds. */
+const FRESH = 60_000
+const LETTERS = 500
+
 /** Each bot is a chat of its own. While one is shown, the others that work are its helpers, as a project's threads are. */
 export class Bots {
   private chats: Chats
@@ -93,6 +99,8 @@ export class Bots {
   private known = new Set<string>()
   private working = new Set<string>()
   private count = 0
+  private letters = new Set<string>()
+  private closed: ReturnType<typeof setTimeout> | undefined
 
   constructor(id: number, send: (news: News) => void, private isShown: (bot: string) => boolean) {
     this.chats = new Chats(id, send, isShown)
@@ -101,13 +109,28 @@ export class Bots {
     this.chats.look()
     this.help()
   }
+  /** The page then asks for all of the bots again, and that says how things are. */
+  open(): void {
+    clearTimeout(this.closed)
+  }
+  close(): void {
+    clearTimeout(this.closed)
+    this.closed = setTimeout(() => {
+      for (const id of this.chats.on()) this.chats.end(id, 'offline')
+      this.working.clear()
+      this.at.clear()
+      this.look()
+    }, BACK_BY)
+  }
   hear(given: any): boolean {
     const { params, result } = given ?? {}
+    this.open()
     const one = params?.channel === 'agent-upserted' ? params.event?.agent : undefined
     // The page also asks for all of them at once, such as when it is opened.
     const all = one !== undefined ? [one] : Array.isArray(result) ? result : []
     for (const bot of all) if (typeof bot?.id === 'string' && typeof bot.isRunning === 'boolean') this.hearBot(bot)
     this.look()
+    if (Array.isArray(result?.entries)) for (const entry of result.entries) this.post(entry)
 
     return given?.jsonrpc !== undefined
   }
@@ -128,6 +151,16 @@ export class Bots {
     for (const tool of chats.running(id)) chats.result(id, tool)
     if (now === 'wait' || now === 'text' || now === 'thinking') chats.does(id, now)
     else chats.tool(id, `${id} ${this.count++}`, String(activity.tool))
+  }
+  /** What a bot wrote to another, or got from one. The list does not say whose it is, but the page only asks for that of the bot it shows. */
+  private post({ id, timestampMs: at, fromAgent: from, toAgent: to }: any): void {
+    const other = to?.id ?? from?.id
+    if (typeof id !== 'string' || typeof at !== 'number' || typeof other !== 'string' || this.letters.has(id)) return
+    this.letters.add(id)
+    if (this.letters.size > LETTERS) this.letters.delete([...this.letters][0]!)
+    const shown = [...this.known].find(this.isShown)
+    if (Math.abs(Date.now() - at) > FRESH || shown === undefined || shown === other) return
+    this.chats.letter(shown, to === undefined ? undefined : other)
   }
   private help(): void {
     const { chats, known, working } = this

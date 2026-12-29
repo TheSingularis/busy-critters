@@ -339,7 +339,7 @@ const listenElsewhere = (how: string, source: EventTarget, url: URL): void => {
       note(how, url, `FAILED ${(error as Error).name}`)
     }
   }, { signal })
-  if (key !== 'webui') return
+  if (key === 'grok') return
   source.addEventListener('open', () => the(key).open(), { signal })
   source.addEventListener('close', () => the(key).close(), { signal })
 }

@@ -49,7 +49,7 @@ Your critter can also live on these sites. They are off until you turn them on.
 | Site | What your critter goes by | What it shows |
 |---|---|---|
 | Open WebUI | The page's own connection | Thinking, tools, writing, questions, helpers for subagents, stops and errors |
-| Grok and Grok Bot | The page's own connection | Thinking, tools, writing, questions, and helpers for other bots at work |
+| Grok and Grok Bot | The page's own connection | Thinking, tools, writing, questions, helpers for other bots at work, and letters between bots |
 | ChatGPT | The stop button, the text on the page and a few status lines | Thinking, writing, done, and web searches (in English only) |
 | Gemini | The stop button and the text on the page | Thinking, writing and done |
 

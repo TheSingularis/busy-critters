@@ -14,6 +14,7 @@ const REMEMBERED = 100
 export class Chats {
   private all = new Map<string, Chat>()
   private shown: string | undefined
+  private letters = 0
 
   /** `isShown` says whether the page shows the chat with this id. */
   constructor(private id: number, private send: (news: News) => void, private isShown: (chat: string) => boolean) {}
@@ -97,6 +98,18 @@ export class Chats {
     chat.past.add(tool)
     if (chat.past.size > REMEMBERED) chat.past.delete([...chat.past][0]!)
     this.tell(id, { k: 'result', tool, isBad })
+  }
+  /** A message that came from someone else than the person, or went to `to`. One that goes out is part of an answer. */
+  letter(id: string, to?: string): void {
+    const { isOn, doing, tools } = this.at(id)
+    this.look()
+    if (to === undefined) return this.tell(id, { k: 'letter' })
+    if (!isOn) return
+    const tool = `letter ${this.letters++}`
+    this.tell(id, { k: 'tool', tool, name: 'send_message', to })
+    this.tell(id, { k: 'result', tool, isBad: false })
+    // He goes on with what he was at.
+    if (tools.size === 0 && doing !== 'thinking') this.tell(id, { k: doing })
   }
   /** The tools that are running, the oldest first. */
   running(id: string): string[] {
