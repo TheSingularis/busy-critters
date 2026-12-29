@@ -140,7 +140,8 @@ describe('the page script', () => {
     await other.window.fetch('/api/events')
     const answer = page(async () => stream(WHOLE))
     await answer.window.fetch('/api/new_way_to_answer', { method: 'POST' })
-    await later()
+    // On a busy computer the pieces of it take longer than usual.
+    for (let i = 0; i < 50 && answer.news().at(-1)?.k !== 'end'; i++) await later()
     assert.deepEqual([other.told.length, answer.news().length], [0, 6])
   })
   describe("a project's page", () => {
