@@ -67,21 +67,34 @@ const small = scale => {
   SMALL.forEach((row, y) => [...row].forEach((ink, x) => ink !== '.' && fill(icon, x * scale, y * scale, scale, scale, INK[ink])))
   return icon
 }
-/** The real face, on a tile of 32 by 32 of its pixels. Whatever is beside or below the head is cut off, and so is the rim. */
+/** The real face, on a tile of 32 by 32 of its pixels. */
 const face = (scale, clear, isSquare = false) => {
   become(FACE)
-  const { body, rim, tall } = current()
-  const parts = frame('idle', 5, 0)
-  const [left, high, wide, down] = parts.find(([, , w, h, color]) => w === 24 && h > 10 && inkOf(color) === body)
-  const [top, bottom] = [high - 1 - tall, high + down]
-  const [dx, dy] = [(32 - wide) / 2 - left, (32 - bottom + top) / 2 - top]
+  const { body, iris, tall, top: ears, front, nose } = current()
+  // Only his face, on a plain square, so that it stays as it is in the stores whatever is done to the rest of him.
+  const [wide, down] = [24, 16]
+  const parts = []
+  const at = (dx, dy, isInside = false) => (x, y, w, h, color) => {
+    const [x2, y2] = isInside ? [Math.min(x + w, wide), Math.min(y + h, down)] : [x + w, y + h]
+    parts.push([x + dx, y + dy, x2 - x, y2 - y, color])
+  }
+  at(0, 0)(0, 1, wide, down - 1, body)
+  at(0, 0)(1, 0, wide - 2, 1, body)
+  ears(at(0, 0))
+  front(at(0, 0, true), down)
+  for (const x of [4, 18]) {
+    at(0, 0)(x - 1, 4, 4, 4, iris)
+    at(0, 0)(x, 4, 2, 4, INK.p)
+  }
+  nose(at(12, 4))
+  const [dx, dy] = [(32 - wide) / 2, (32 - down + tall) / 2]
   const size = 32 * scale + 2 * clear
   const icon = picture(size, size)
   if (isSquare) fill(icon, 0, 0, size, size, TILE)
   else [[2, 0], [1, 1], [0, 2]].forEach(([x, y]) => fill(icon, clear + x * scale, clear + y * scale, (32 - 2 * x) * scale, (32 - 2 * y) * scale, TILE))
   for (const [x, y, w, h, color] of parts) {
-    const [x1, y1, x2, y2] = [Math.max(x, left), Math.max(y, top), Math.min(x + w, left + wide), Math.min(y + h, bottom)]
-    if (x2 <= x1 || y2 <= y1 || inkOf(color) === rim) continue
+    const [x1, y1, x2, y2] = [Math.max(x, 0), Math.max(y, -tall), Math.min(x + w, wide), Math.min(y + h, down)]
+    if (x2 <= x1 || y2 <= y1) continue
     const [a, b] = [Math.round((x1 + dx) * scale), Math.round((y1 + dy) * scale)]
     fill(icon, clear + a, clear + b, Math.max(1, Math.round((x2 + dx) * scale) - a), Math.max(1, Math.round((y2 + dy) * scale) - b), inkOf(color))
   }

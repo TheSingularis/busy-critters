@@ -52,3 +52,64 @@ for (const { id, name } of CHARACTERS) describe(name, () => {
     assert.ok(tallest >= HEIGHT - 0.5, `${tallest}`)
   })
 })
+
+/** His head, as the only piece of that size, and how much lower than that he is still all there, in the middle of him. */
+const headOf = parts => parts.findLast(([, , w, h, color]) => w === 20 && h === 12 && inkOf(color) === current().body)
+describe('head and body', () => {
+  for (const { id, name, isBird } of CHARACTERS) if (!isBird) test(`${name} has no gap under the head, however far that moves`, () => {
+    become(id)
+    let seen = 0
+    for (const { name: what, lasts, draw } of ANIMATIONS) for (let t = 0; t < Math.max(30, lasts); t++) {
+      const parts = draw(t)
+      const head = headOf(parts)
+      if (head === undefined || what.startsWith('Arrives')) continue
+      seen++
+      for (const x of [head[0] + 7, head[0] + 12]) for (let y = head[1] + 11.75; y < Math.min(HEIGHT, head[1] + 17); y += 0.5)
+        assert.ok(parts.some(([a, b, w, h]) => x >= a && x < a + w && y >= b && y < b + h), `${what} at ${t}, ${y - head[1]} under the top of the head`)
+    }
+    assert.ok(seen > 1000, `${seen}`)
+  })
+  for (const { id, name, chest } of CHARACTERS) if (chest !== undefined) test(`${name} has the same chest at every computer that doesn't hide it, and beside them`, () => {
+    become(id)
+    for (const { name: what, lasts, draw } of ANIMATIONS) if (/computer [1-4]$|^(ponder|sleep|idle|Sways|Yawns|Stretches|Waves|Taps|Goes|Balances)/.test(what)) for (let t = 0; t < lasts; t++)
+      assert.ok(draw(t).some(([, , w, , color]) => color === chest && w >= 4), `${what} at ${t}`)
+  })
+  for (const { id, name, isBird } of CHARACTERS) if (!isBird) test(`${name} keeps both arms under the chin at the computers`, () => {
+    become(id)
+    for (const { name: what, lasts, draw } of ANIMATIONS) if (/computer [1-4]$/.test(what)) for (let t = 0; t < lasts; t++) {
+      const parts = draw(t)
+      const [left, top] = headOf(parts).map((at, i) => (i === 0 ? at - 2 : at))
+      // Everything in the coat's colour that goes past the head on either side.
+      for (const [x, y, w, , color] of parts) if (inkOf(color) === current().body && ((x + w > left + 24 && x + w < left + 34) || (x < left && x > left - 6)))
+        assert.ok(y >= top + 11, `${what} at ${t}: ${y - top} under the top of the head`)
+    }
+  })
+  for (const { id, name } of CHARACTERS) test(`${name} has a nose or a beak whenever there are eyes to go with it`, () => {
+    become(id)
+    const colors = new Set()
+    current().nose((x, y, w, h, color) => colors.add(color))
+    const [nose] = colors
+    const isThere = parts => parts.some(([, y, , , color]) => color === nose && y > 28)
+    for (const what of ['spent', 'Turns round', 'idle', 'sleep', 'done']) {
+      const { lasts, draw } = ANIMATIONS.find(({ name }) => name === what)
+      for (let t = 0; t < lasts; t++) if (what !== 'Turns round' || t < 7 || t > 50) assert.ok(isThere(draw(t)), `${what} at ${t}`)
+    }
+  })
+  for (const { id, name, isBird, paw } of CHARACTERS) if (!isBird) test(`${name} has no front leg on the floor on the side that holds something`, () => {
+    become(id)
+    // His right front paw as he sits, above its toes.
+    const [x, y] = [headOf(ANIMATIONS.find(({ name }) => name === 'idle').draw(0))[0] + 11.75, HEIGHT - 1.25]
+    const isDown = (what, t) => inkOf(ANIMATIONS.find(({ name }) => name === what).draw(t).findLast(([a, b, w, h]) => x >= a && x < a + w && y >= b && y < b + h)[4]) === (paw ?? current().hand)
+    assert.ok(isDown('idle', 0))
+    for (const [what, from, to] of [['Has a coffee', 6, 72], ['Sweeps up', 8, 70], ['spent', 0, 240]]) for (let t = from; t < to; t++) assert.ok(!isDown(what, t), `${what} at ${t}`)
+  })
+  test('the tail stays with the body while the head moves', () => {
+    become('calico')
+    for (const what of ['command, computer 1', 'command, computer 3', 'command, computer 4', 'command, computer 5', 'Sways', 'Yawns', 'Stretches', 'Hums a tune']) {
+      const { lasts, draw } = ANIMATIONS.find(({ name }) => name === what)
+      const all = Array.from({ length: lasts }, (_, t) => draw(t))
+      assert.ok(new Set(all.map(parts => String(headOf(parts)))).size > 1, `${what}: the head doesn't move`)
+      assert.equal(new Set(all.map(parts => JSON.stringify(parts.filter(([, , , , color]) => color === '#3f3b3a')))).size, 1, what)
+    }
+  })
+})
