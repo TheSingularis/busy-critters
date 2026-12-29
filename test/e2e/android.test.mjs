@@ -149,6 +149,19 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
     await wait(700)
     assert.equal(await run("return document.querySelector('busy-critters').style.pointerEvents"), 'none')
   })
+  test('a finger that stays on him opens the outfits, and a tap picks one', async () => {
+    const menu = () => run("const one = document.querySelector('busy-critters[data-menu]')?.getBoundingClientRect(); return one ? { x: one.x, y: one.y, right: one.right, bottom: one.bottom } : null")
+    const [x, y] = (await him()).map(Math.round)
+    await touch([{ type: 'pointerMove', duration: 0, x, y }, { type: 'pointerDown', button: 0 }, { type: 'pause', duration: 1500 }, { type: 'pointerUp', button: 0 }])
+    const at = await until(menu, Boolean, 3000)
+    assert.ok(at !== null && at.x >= 0 && at.y >= 0 && at.right <= await run('return innerWidth'), JSON.stringify(at))
+    const [before, taps] = [await look(), await run('return taps')]
+    // The first of them, the chef.
+    await tap(at.x + 40, at.y + 40)
+    assert.equal(await until(menu, now => now === null, 3000), null)
+    assert.notEqual(await until(look, now => now !== before, 2500), before)
+    assert.equal(await run('return taps'), taps)
+  })
   if (android) for (const [query, how] of [['', 'lies over the page'], ['?resizes', 'makes the page smaller']]) test(`with the keyboard up he is on the message box, when it ${how}`, async () => {
     const isUp = () => /mInputShown=true/.test(adb('shell', 'dumpsys', 'input_method'))
     // It may be on its way out already, from the test before. The key would then leave Firefox instead.
@@ -218,12 +231,20 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
     await driver.get(POPUP)
     assert.equal(await until(() => run("return document.querySelectorAll('#characters label').length"), now => now === CHARACTERS.length), CHARACTERS.length)
     if (!android) await resize(320, HEIGHT)
-    const { over, low, wide } = await run(`
-      const all = [...document.querySelectorAll('label, footer a')].map(one => one.getBoundingClientRect())
-      return { over: document.documentElement.scrollWidth - document.documentElement.clientWidth, low: Math.min(...all.map(one => one.height)), wide: Math.max(...all.map(one => one.right)) }`)
-    assert.equal(over, 0)
-    assert.ok(wide <= await run('return innerWidth'))
-    assert.ok(low >= 44, `the lowest thing to tap is ${low} pixels high`)
+    const fits = async () => {
+      const { over, low, wide } = await run(`
+        const all = [...document.querySelectorAll('label, button, footer a')].map(one => one.getBoundingClientRect()).filter(({ width }) => width > 0)
+        return { over: document.documentElement.scrollWidth - document.documentElement.clientWidth, low: Math.min(...all.map(one => one.height)), wide: Math.max(...all.map(one => one.right)) }`)
+      assert.equal(over, 0)
+      assert.ok(wide <= await run('return innerWidth'))
+      assert.ok(low >= 44, `the lowest thing to tap is ${low} pixels high`)
+    }
+    await fits()
+    for (const value of ['outfit', 'hat']) {
+      await run(`document.querySelector('input[value="${value}"]').click()`)
+      await fits()
+    }
+    await run(`document.querySelector('input[value="critter"]').click()`)
     const spot = await run(`const one = document.querySelector('label:has(input[value="owl"])'); one.scrollIntoView({ block: 'center' }); const { left, top, width, height } = one.getBoundingClientRect(); return [left + width / 2, top + height / 2]`)
     await tap(...spot)
     assert.equal(await until(() => run(`return document.querySelector('input[value="owl"]').checked`), Boolean), true)

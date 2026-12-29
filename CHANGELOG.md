@@ -6,6 +6,7 @@
 - The settings tell you when an open claude.ai tab needs a reload before your critter can appear
 - The icon is now the black cat's face
 - Your critter has a new body. The cats, the dog and the rabbit sit when there is nothing to do and turn to the screen to work, the owl and the penguin are round with folded wings, and the helpers have two feet
+- Outfits. Right-click your critter, or hold a finger on it, for a ready-made one, or mix 45 hats, 38 clothes and 27 accessories in the settings. The helpers wear the same
 
 ## 0.3.4
 

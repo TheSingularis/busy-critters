@@ -12,7 +12,7 @@ A small animal on the claude.ai message box that acts out what Claude is doing. 
 
 Busy Critters puts a small pixel animal on the message box at claude.ai. It acts out what Claude is doing: it thinks under a bubble, types your reply, works in a terminal, reads, loads web pages, and hops when it is done. When Claude uses subagents, small helpers join in. When its threads write to each other, letters go through the screen. While it waits for you it has a coffee, reads a book, or falls asleep.
 
-Pick one of nine characters: a grey tabby, a black cat, a ginger cat, a Siamese, a calico, a dog, a penguin, a rabbit or an owl. You can change the size, or hide it.
+Pick one of nine characters: a grey tabby, a black cat, a ginger cat, a Siamese, a calico, a dog, a penguin, a rabbit or an owl. Dress it up with a ready-made outfit, or mix hats, clothes and accessories. You can change the size, or hide it.
 
 Private: it works only inside your browser, makes no network requests, and never keeps or sends your messages.
 
@@ -37,7 +37,7 @@ If a store has changed its categories, use the nearest one.
 
 **Single purpose:** Shows an animated character on claude.ai that acts out what Claude is doing.
 
-**Why `storage`:** Keeps the character, the size and the on/off setting.
+**Why `storage`:** Keeps the character, the outfit, the size and the on/off setting.
 
 **Why access to claude.ai:** The extension draws the character on the message box there. It reads a copy of the reply stream in the browser to know which animation to show.
 
