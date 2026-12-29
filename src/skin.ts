@@ -228,7 +228,7 @@ const drawArm = ({ x, y, isRight }: Arm, into: number, down: number, hasPaw = tr
   return { at, n: paint.parts.length - at }
 }
 const RAISED = 1
-/** How much longer an arm is as he sits, since it has to get to a slimmer body. That is behind him, so it can be too long. */
+/** How much longer an arm is as he sits, since it has to get to a slimmer body. That is behind him, so it can be too long, but an arm that is up beside his head would show over it. */
 const SHOULDER = 4
 /** How far his paws come off a keyboard he is behind, at most. Any higher and his arms are beside his cheeks. */
 const LIFTS = 1
@@ -279,7 +279,7 @@ export const body = (at: number, high: number, h = 16): void => {
     const up = isBreathing || isAtDesk ? 0 : y + 8 - arm.y
     const raised = isBehind ? Math.min(LIFTS / 2, up) : up
     const isOut = raised >= RAISED || raised <= -0.5
-    const put = (): { at: number; n: number } => drawArm(isBehind && raised < up ? { ...arm, y: y + 8 - raised } : arm, ...placeOf(raised, isBehind), !isBehind, isBird || isUp ? 0 : SHOULDER)
+    const put = (): { at: number; n: number } => drawArm(isBehind && raised < up ? { ...arm, y: y + 8 - raised } : arm, ...placeOf(raised, isBehind), !isBehind, isBird || isUp || raised > 4 ? 0 : SHOULDER)
     if (isBehind && !isBird) inFront.push(put)
     else {
       const drawn = put()
