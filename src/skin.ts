@@ -346,19 +346,25 @@ const reach = (d: Draw, far: number, down: number): void => {
   const { rim, body: coat, hand: dark, shade = mix(coat, dark, 0.6) } = current()
   const { core, by, isUp } = last
   const ahead = core[0] - paint.head[0]
-  // Turned to the screen he reaches with the arm on his far side, which leaves his chest in view.
-  const start = isUp ? 19 : 16
   const top = CHIN + 0.5
-  const shoulder = [start + ahead, top, 22 - start - ahead, 3.5 + Math.max(0, by)] as const
+  const shoulder = [16 + ahead, top, 6 - ahead, isUp ? 3 : 3.5 + Math.max(0, by)] as const
   const arm = [[21, top, far - 20, 3], [25, down + 2, far - 24, 3]] as const
   if (rim !== undefined) arm.forEach(([x, y, w, h]) => d(x, y, w + 0.5, h + 0.5, rim))
   if (rim !== undefined) d(23, top - 0.5, far - 22, 0.5, rim)
   ;[shoulder, ...arm].forEach(([x, y, w, h]) => d(x, y, w, h, CLAY))
   d(shoulder[0], top + shoulder[3] - 1, shoulder[2] - 1, 1, shade)
-  d(Math.max(20, start + ahead), top + 2, far - Math.max(20, start + ahead) + 1, 1, shade)
-  // Where it comes away from his chest, and the shadow of his cheek on it.
-  d(shoulder[0], top + 0.5, 0.5, shoulder[3] - 1, HAND)
-  d(start, CHIN, 23 - start, 0.5, mix(coat, dark, 0.8))
+  d(20, top + 2, far - 19, 1, shade)
+  if (isUp) {
+    // Turned to the screen he reaches with the arm on his far side, so the rest of him is in front of it.
+    const torso = (): void => rest(from(...core), by, true, () => standing(from(...core), REACHING, []))
+    const [left, chin] = [core[0] - 4, paint.head[1] + top]
+    up.within(left, chin, left + 32, core[1] + 20, () => {
+      if (rim !== undefined) up.drawnBy(torso).forEach(([x, y, w, h]) => x + w > core[0] + 15 && up.put(x + w, y, 0.5, h, rim))
+      torso()
+    })
+  } else d(shoulder[0], top + 0.5, 0.5, shoulder[3] - 1, HAND)
+  // The shadow of his cheek.
+  d(16, CHIN, 7, 0.5, mix(coat, dark, 0.8))
 }
 
 export const hand = (x: number, y: number): void => {
