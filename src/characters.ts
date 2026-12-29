@@ -91,7 +91,7 @@ const cat = (coat: Coat): Character => {
     chest,
     ...(shade !== undefined && { shade }),
     ...(stripe !== undefined && { marks: stripe }),
-    ...(patches !== undefined && { spots: { sits: [[2, 15, 4, 3, patches[0]], [18, 16, 4, 2, patches[1]]], stands: [[3, 14, 5, 3, patches[0]], [10, 17, 3, 2, patches[1]]] } as const }),
+    ...(patches !== undefined && { spots: { sits: [[4, 16, 3, 2, patches[0]], [17, 17, 3, 2, patches[1]]], stands: [[3, 14, 5, 3, patches[0]], [10, 17, 3, 2, patches[1]]] } as const }),
     iris,
     ...(rim !== undefined && { rim }),
     ...(lid !== undefined && { lid }),
