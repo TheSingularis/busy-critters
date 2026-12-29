@@ -55,25 +55,18 @@ before(async () => {
 })
 after(() => browser?.close())
 
-/** The window that gets the taps and the keyboard. A new emulator can put its home screen over Firefox, and WebDriver doesn't notice. */
-const front = () => adb('shell', 'dumpsys', 'window').match(/mCurrentFocus.*/)?.[0] ?? ''
+/**
+ * The windows that get the taps and the keyboard, one for each display. The emulator can have a second display with a home screen
+ * of its own, and list that first. On the first, its home screen can also come up over Firefox, and WebDriver doesn't notice.
+ */
+const front = () => (adb('shell', 'dumpsys', 'window').match(/mCurrentFocus.*/g) ?? []).join(' ')
 const isFront = () => front().includes(`${android}/`)
 const toFront = async when => {
   if (await until(isFront, Boolean, 2000)) return
   console.log(`Firefox was not in front ${when}: ${front()}`)
-  // As a tap on its icon would. `am start` finds no app by its name alone, only by the name of its activity too. A home screen
-  // that is itself still starting can come up over Firefox once more after that, so it may take more than one.
-  const open = () => {
-    adb('shell', 'monkey', '-p', android, '-c', 'android.intent.category.LAUNCHER', '1')
-    return until(isFront, Boolean, 8000)
-  }
-  if (await until(open, Boolean, 30_000)) return
-  // What Android itself says of it. This is a new emulator with a test page in it, so there is nothing private in there.
-  const lines = (what, isIt, most) => adb('shell', ...what).split('\n').filter(line => isIt.test(line)).slice(-most).join('\n')
-  console.log(lines(['dumpsys', 'activity', 'activities'], /ResumedActivity|mFocusedApp|\* Hist|state=/, 30))
-  console.log(lines(['dumpsys', 'window'], /mCurrentFocus|mFocusedApp|mFocusedWindow|keyguard.*show/i, 15))
-  console.log(lines(['logcat', '-d', '-b', 'main,system,crash,events'], /ActivityTaskManager|ActivityManager|AndroidRuntime|WindowManager|am_anr|am_crash|am_kill|am_proc_died|wm_|GeckoSession|F DEBUG/, 120))
-  assert.fail(`Firefox comes to the front. There now: ${front()}`)
+  // As a tap on its icon would. `am start` finds no app by its name alone, only by the name of its activity too.
+  adb('shell', 'monkey', '-p', android, '-c', 'android.intent.category.LAUNCHER', '1')
+  assert.ok(await until(isFront, Boolean, 10_000), `Firefox comes to the front. There now: ${front()}`)
 }
 
 const run = (code, ...args) => driver.executeScript(code, ...args)
