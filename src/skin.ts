@@ -84,7 +84,8 @@ const CHIN = 12
 /**
  * Him on his feet, half turned to his screen, from 2 pixels left of his head and from his chin down. b coat, s shade,
  * c chest, m marking, p paw, and what is on his far side: f a leg, q its paw. There is one with an arm that hangs, one
- * for when that arm is up or on the keys, and one for when both are, which leaves only his back feet under him.
+ * for when both arms are up, which leaves only his back feet under him, and one for when the arm on his far side is up or
+ * on the keys, where he stands on the near one.
  */
 const UP = [
   '......sbbbbbbbcccccbs.......',
@@ -96,8 +97,9 @@ const UP = [
   '...ssbbsbbbbbbs.fffs........',
   '....ssspppppppp.qqqqq.......',
 ] as const
-const REACHING = UP.map((row, j) => ['....mmmbbbbbbbbbccccbs......', '...sbbbbbbbbbbbbbcccbs......', '...mmmmbbbbbbbbbblcbbs......', '...sbbbbsssssbbbbbbbs.......'][j - 2] ?? row)
-const BOTH_UP = [...REACHING.slice(0, 6), '...ssbbsbbbbbbssss..........', '....ssspppppppp.qqq.........']
+const BARE = [...UP.slice(0, 2), '....mmmbbbbbbbbbccccbs......', '...sbbbbbbbbbbbbbcccbs......', '...mmmmbbbbbbbbbblcbbs......', '...sbbbbsssssbbbbbbbs.......']
+const BOTH_UP = [...BARE, '...ssbbsbbbbbbssss..........', '....ssspppppppp.qqq.........']
+const REACHING = [...BARE.slice(0, 3), '...sbbbbbbbbbbbsbcccbs......', '...mmmmbbbbbbbbsbblbbs......', '...sbbbbsssssbbsbbbbs.......', '...ssbbsbbbbbbs.bbbs........', '....ssspppppppp.ppppp.......']
 type Rows = readonly string[]
 
 type Arm = { x: number; y: number; isRight: boolean }
@@ -108,8 +110,12 @@ const now = (): typeof drawing => {
 
   return drawing
 }
+/** Which parts of the picture something is. */
+type Place = { at: number; n: number }
+/** Sitting with nothing in front of him: which of his front legs are up, the arms that shows as, and what there was of the picture then. */
+type Sitting = { up: [left: boolean, right: boolean]; arms: [left?: Place | undefined, right?: Place | undefined]; end: number; drop: number }
 /** How he was drawn last, for whatever moves his arm after that. */
-let last: { core: readonly [x: number, y: number]; by: number; isUp: boolean; arm?: (Arm & { at: number; n: number }) | undefined; isOnFloor: boolean; isBehind: boolean } = { core: [0, 0], by: 0, isUp: false, isOnFloor: false, isBehind: false }
+let last: { core: readonly [x: number, y: number]; by: number; isUp: boolean; arm?: (Arm & { at: number; n: number }) | undefined; isOnFloor: boolean; isBehind: boolean; sits?: Sitting | undefined } = { core: [0, 0], by: 0, isUp: false, isOnFloor: false, isBehind: false }
 
 export const keys = (x: number, y: number, n: number, gap: number): void => {
   now().isAtKeys = true
@@ -266,6 +272,7 @@ export const body = (at: number, high: number, h = 16): void => {
   // His head goes down a little as he breathes, which leaves both his arms as much higher.
   const isBreathing = arms.length === 2 && arms.every(arm => arm.y === arms[0]?.y && y + 8 - arm.y < 1.5)
   const inFront: (() => void)[] = []
+  const shown: Sitting['arms'] = []
   const [left = false, right = false] = [false, true].map(isRight => {
     const arm = arms.find(arm => arm.isRight === isRight)
     if (arm === undefined) return false
@@ -276,6 +283,7 @@ export const body = (at: number, high: number, h = 16): void => {
     if (isBehind && !isBird) inFront.push(put)
     else {
       const drawn = put()
+      shown[isRight ? 1 : 0] = drawn
       if (isRight && !isOut && !isBehind) resting = { ...arm, ...drawn }
     }
 
@@ -293,6 +301,7 @@ export const body = (at: number, high: number, h = 16): void => {
   if (rim !== undefined) up.drawnBy(() => shape([x, y], core, tall, under)).forEach(([a, b, w, down]) => up.put(a - 0.5, b - 0.5, w + 1, down + 1, rim))
   shape([x, y], core, tall, under, () => inFront.forEach(put => put()))
   paint.head = [x, y]
+  if (!isUp && !isOnFloor && !isBehind && !isLid && !isBird) last.sits = { up: [left, right], arms: shown, end: paint.parts.length, drop: paint.drop }
   if (dressed.hat !== undefined) Object.assign(dressed.hat, { x, y })
   const d = from(x, y)
   if (up.isBack()) {
@@ -367,6 +376,44 @@ const reach = (d: Draw, far: number, down: number): void => {
   d(16, CHIN, 7, 0.5, mix(coat, dark, 0.8))
 }
 
+/** The leg that a paw with something in it belongs to comes off the floor, and bends to where that paw is. That is behind what he holds. */
+const holds = (sits: Sitting, far: number, down: number): void => {
+  const { rim, body: coat, hand: dark, shade = mix(coat, dark, 0.6) } = current()
+  const side = far + 2 < CHIN ? 0 : 1
+  const { up: legs, arms } = sits
+  // One arm is enough: the one that ends at that paw.
+  const other = arms[side]
+  if (other !== undefined) {
+    paint.parts.splice(other.at, other.n)
+    sits.end -= other.n
+    arms[side] = undefined
+    const rest = arms[1 - side]
+    if (rest !== undefined && rest.at > other.at) rest.at -= other.n
+  }
+  const { core, by } = last
+  const { drop } = paint
+  const later = paint.parts.splice(sits.end)
+  paint.drop = sits.drop
+  if (!legs[side]) {
+    legs[side] = true
+    up.within(core[0] - 4, paint.head[1] + CHIN + 0.5, core[0] + 28, core[1] + 20, () => rest(from(...core), by, false, () => sitting(from(...core), [], ...legs)))
+  }
+  const low = CHIN + 1
+  const at = down + drop - sits.drop
+  // Not before the paw is up from the floor.
+  if (at < low + 4) {
+    const d = from(...paint.head)
+    const [a, b] = side === 0 ? [far + 0.5, 8] : [16, far + 3.5]
+    const parts = [[a, low, b - a, 3], [far + 0.5, Math.min(low, at + 2), 3, Math.max(0, low - at)]] as const
+    if (rim !== undefined) parts.forEach(([x, y, w, h]) => h > 0 && d(x - 0.5, y, w + 1, h + 0.5, rim))
+    parts.forEach(([x, y, w, h]) => h > 0 && d(x, y, w, h, CLAY))
+    d(a, low + 2, b - a, 1, shade)
+  }
+  paint.drop = drop
+  sits.end = paint.parts.length
+  paint.parts.push(...later)
+}
+
 export const hand = (x: number, y: number): void => {
   const { rim, hand: dark, paw = dark, isBird } = current()
   const [left, top] = paint.head
@@ -390,6 +437,7 @@ export const hand = (x: number, y: number): void => {
     if (last.isOnFloor) without()
     reach(d, far, down)
   }
+  if (last.sits !== undefined) holds(last.sits, far, down)
   // A paw, with toes.
   const p = from(left + far, top + down)
   if (rim !== undefined) {
@@ -407,9 +455,10 @@ const wave = (arm: NonNullable<(typeof last)['arm']>, was: number, length: numbe
   const raised = was - (paint.parts[at]?.[1] ?? was)
   if (raised < RAISED) return
   const others = paint.parts.splice(at)
-  drawArm({ ...arm, y: y - raised }, ...placeOf(raised, true))
+  const drawn = drawArm({ ...arm, y: y - raised }, ...placeOf(raised, true))
   paint.parts.push(...others.slice(n, length - at))
   without()
+  if (last.sits !== undefined) Object.assign(last.sits, { up: [last.sits.up[0], true], arms: [last.sits.arms[0], drawn], end: paint.parts.length })
   paint.parts.push(...others.slice(length - at))
 }
 

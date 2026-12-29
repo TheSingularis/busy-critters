@@ -95,6 +95,14 @@ describe('head and body', () => {
       for (let t = 0; t < lasts; t++) if (what !== 'Turns round' || t < 7 || t > 50) assert.ok(isThere(draw(t)), `${what} at ${t}`)
     }
   })
+  for (const { id, name, isBird, paw } of CHARACTERS) if (!isBird) test(`${name} has no front leg on the floor on the side that holds something`, () => {
+    become(id)
+    // His right front paw as he sits, above its toes.
+    const [x, y] = [headOf(ANIMATIONS.find(({ name }) => name === 'idle').draw(0))[0] + 11.75, HEIGHT - 1.25]
+    const isDown = (what, t) => inkOf(ANIMATIONS.find(({ name }) => name === what).draw(t).findLast(([a, b, w, h]) => x >= a && x < a + w && y >= b && y < b + h)[4]) === (paw ?? current().hand)
+    assert.ok(isDown('idle', 0))
+    for (const [what, from, to] of [['Has a coffee', 6, 72], ['Sweeps up', 8, 70], ['spent', 0, 240]]) for (let t = from; t < to; t++) assert.ok(!isDown(what, t), `${what} at ${t}`)
+  })
   test('the tail stays with the body while the head moves', () => {
     become('calico')
     for (const what of ['command, computer 1', 'command, computer 3', 'command, computer 4', 'command, computer 5', 'Sways', 'Yawns', 'Stretches', 'Hums a tune']) {
