@@ -1,7 +1,7 @@
 /** Plays long, random sessions through the whole engine as the extension runs it, for every character. */
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { become, begin, betweenOf, Brain, CHARACTERS, deliver, dropOf, frame, greet, HEIGHT, hear, idleOf, inkOf, move, press, step, tick, timeOf, typing } from '../../dist-dev/testing.mjs'
+import { become, begin, betweenOf, Brain, CHARACTERS, deliver, dropOf, frame, greet, HEIGHT, hear, IDLES, idleOf, inkOf, move, pickAnother, press, step, tick, timeOf, typing } from '../../dist-dev/testing.mjs'
 
 /** Always the same numbers for a seed, so that a failure can be played again. */
 const dice = seed => () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
@@ -16,7 +16,10 @@ const session = (seed, room = 2) => {
   let frames = 0
   const run = count => {
     for (let i = 0; i < count; i++) {
-      if (++frames % 3 === 0) tick(live, true)
+      if (++frames % 3 === 0) {
+        tick(live, true)
+        pickAnother(live)
+      }
       deliver(live, room, false)
       move(live, room, false)
       step(live, false)
@@ -118,4 +121,18 @@ describe('timing', () => {
     run(30)
     assert.equal(live().scene, 'idle')
   })
+})
+
+test('only those who rest on their feet balance on one side or sit down', () => {
+  for (const { id, isBird } of CHARACTERS) {
+    become(id)
+    const live = session(1).live()
+    IDLES.forEach(({ name }, which) => {
+      live.idle = { which, t: 0 }
+      pickAnother(live)
+      const isSkipped = !isBird && (name === 'Balances on one side' || name === 'Sits down for a bit')
+      assert.equal(live.idle === undefined, isSkipped, `${id}: ${name}`)
+      assert.ok(!isSkipped || live.untilIdle === 0)
+    })
+  }
 })

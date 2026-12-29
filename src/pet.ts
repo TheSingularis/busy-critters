@@ -7,6 +7,7 @@ import type { Live } from 'upstream/motion'
 import { deliver } from 'upstream/post'
 import { frame, HEIGHT, HELPER_WIDTH, JUMP, PER_COLUMN, PER_ROW, WIDTH } from 'upstream/scenes'
 import type { Part } from 'upstream/scenes'
+import { pickAnother } from './pastimes'
 import { inkOf } from './skin'
 
 const partsOf = (live: Live, room: number, isStill: boolean): Part[] => {
@@ -70,7 +71,10 @@ export class Pet {
       if (isLate && putsOffArriving(live)) return
       const isStill = this.still.matches
       frames = (frames + 1) % FRAMES_PER_TICK
-      if (frames === 0) tick(live, document.hasFocus() && !isStill)
+      if (frames === 0) {
+        tick(live, document.hasFocus() && !isStill)
+        pickAnother(live)
+      }
       deliver(live, this.room, isStill)
       move(live, this.room, isStill)
       step(live, isStill)

@@ -5,6 +5,7 @@
 - If your browser doesn't let Busy Critters onto claude.ai, the settings now say so, and have a button to allow it
 - The settings tell you when an open claude.ai tab needs a reload before your critter can appear
 - The icon is now the black cat's face
+- Your critter has a new body. The cats, the dog and the rabbit sit when there is nothing to do and turn to the screen to work, the owl and the penguin are round with folded wings, and the helpers have two feet
 
 ## 0.3.4
 
