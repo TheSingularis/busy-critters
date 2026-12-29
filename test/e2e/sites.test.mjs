@@ -92,6 +92,18 @@ describe('on the other sites, in Chromium', { timeout: 120_000 }, () => {
     assert.doesNotMatch(await page.evaluate(() => busyCritters()), /PRIVATE|conv1/)
     await page.close()
   })
+  test('a question with a text box of its own does not draw him away from the message box of a bot', async () => {
+    const page = await open('grok.com', 'bot/bot1')
+    await until(() => count(page), now => now === 1)
+    await page.evaluate(() => {
+      document.querySelector('[role="textbox"]').className = 'sand-prompt-field'
+      document.querySelector('main').innerHTML = '<div style="margin:40px;padding:12px;border:1px solid;border-radius:16px"><textarea></textarea><button>Skip</button><button>Next</button></div>'
+    })
+    await wait(1500)
+    const gap = await page.evaluate(() => Math.abs(document.querySelector('busy-critters').getBoundingClientRect().bottom - document.querySelector('#box').getBoundingClientRect().top))
+    assert.ok(gap < 1, `${gap}`)
+    await page.close()
+  })
   test('the settings show which are on, and turning one off takes him away at once', async () => {
     const [chatgpt, grok] = await Promise.all(['chatgpt.com', 'grok.com'].map(host => open(host)))
     assert.deepEqual([await until(() => count(chatgpt), now => now === 1), await until(() => count(grok), now => now === 1)], [1, 1])

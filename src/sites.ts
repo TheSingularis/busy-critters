@@ -59,7 +59,8 @@ export const OTHERS: readonly Site[] = [
   {
     // Recorded signed in, on 29 December 2026.
     id: 'grok', name: 'Grok', host: 'grok.com', taps: ['WebSocket'],
-    page: { input: ['div.ProseMirror[contenteditable="true"]', ...ANY_BOX], stop: ['[data-testid="composer-stop"]'], status: '[role="status"]' },
+    // The first is a bot's. A question that a bot asks can have a text box of its own.
+    page: { input: ['[role="textbox"].sand-prompt-field', 'div.ProseMirror[contenteditable="true"]', ...ANY_BOX], stop: ['[data-testid="composer-stop"]'], status: '[role="status"]' },
   },
   {
     // From its source code, version 0.14.3, and tried on a server of our own.
