@@ -74,6 +74,27 @@ describe('head and body', () => {
     for (const { name: what, lasts, draw } of ANIMATIONS) if (/computer [1-4]$|^(ponder|sleep|idle|Sways|Yawns|Stretches|Waves|Taps|Goes|Balances)/.test(what)) for (let t = 0; t < lasts; t++)
       assert.ok(draw(t).some(([, , w, , color]) => color === chest && w >= 4), `${what} at ${t}`)
   })
+  for (const { id, name, isBird } of CHARACTERS) if (!isBird) test(`${name} keeps both arms under the chin at the computers`, () => {
+    become(id)
+    for (const { name: what, lasts, draw } of ANIMATIONS) if (/computer [1-4]$/.test(what)) for (let t = 0; t < lasts; t++) {
+      const parts = draw(t)
+      const [left, top] = headOf(parts).map((at, i) => (i === 0 ? at - 2 : at))
+      // Everything in the coat's colour that goes past the head on either side.
+      for (const [x, y, w, , color] of parts) if (inkOf(color) === current().body && ((x + w > left + 24 && x + w < left + 34) || (x < left && x > left - 6)))
+        assert.ok(y >= top + 11, `${what} at ${t}: ${y - top} under the top of the head`)
+    }
+  })
+  for (const { id, name } of CHARACTERS) test(`${name} has a nose or a beak whenever there are eyes to go with it`, () => {
+    become(id)
+    const colors = new Set()
+    current().nose((x, y, w, h, color) => colors.add(color))
+    const [nose] = colors
+    const isThere = parts => parts.some(([, y, , , color]) => color === nose && y > 28)
+    for (const what of ['spent', 'Turns round', 'idle', 'sleep', 'done']) {
+      const { lasts, draw } = ANIMATIONS.find(({ name }) => name === what)
+      for (let t = 0; t < lasts; t++) if (what !== 'Turns round' || t < 7 || t > 50) assert.ok(isThere(draw(t)), `${what} at ${t}`)
+    }
+  })
   test('the tail stays with the body while the head moves', () => {
     become('calico')
     for (const what of ['command, computer 1', 'command, computer 3', 'command, computer 4', 'command, computer 5', 'Sways', 'Yawns', 'Stretches', 'Hums a tune']) {
