@@ -85,7 +85,7 @@ const CHIN = 12
  * Him on his feet, half turned to his screen, from 2 pixels left of his head and from his chin down. b coat, s shade,
  * c chest, m marking, p paw, and what is on his far side: f a leg, q its paw. There is one with an arm that hangs, one
  * for when both arms are up, which leaves only his back feet under him, and one for when the arm on his far side is up or
- * on the keys, where he stands on the near one.
+ * on the keys. There he stands on the near one, well behind where the other comes out, so that nobody takes them for one.
  */
 const UP = [
   '......sbbbbbbbcccccbs.......',
@@ -99,7 +99,7 @@ const UP = [
 ] as const
 const BARE = [...UP.slice(0, 2), '....mmmbbbbbbbbbccccbs......', '...sbbbbbbbbbbbbbcccbs......', '...mmmmbbbbbbbbbblcbbs......', '...sbbbbsssssbbbbbbbs.......']
 const BOTH_UP = [...BARE, '...ssbbsbbbbbbssss..........', '....ssspppppppp.qqq.........']
-const REACHING = [...BARE.slice(0, 3), '...sbbbbbbbbbbbsbcccbs......', '...mmmmbbbbbbbbsbblbbs......', '...sbbbbsssssbbsbbbbs.......', '...ssbbsbbbbbbs.bbbs........', '....ssspppppppp.ppppp.......']
+const REACHING = [...BARE.slice(0, 3), '...sbbbbbbbsbbbbscccbs......', '...mmmmbbbbsbbbbsblbs.......', '...sbbbbsssbbbbbsbbs........', '...ssbbsbbb.bbbbsss.........', '....sspppp..ppppp...........']
 type Rows = readonly string[]
 
 type Arm = { x: number; y: number; isRight: boolean }
@@ -171,7 +171,7 @@ const standing = (d: Draw, rows: Rows, feet: readonly number[]): void => {
   })
   if (up.isBack()) return
   spots?.stands.forEach(([x, y, w, h, color]) => d(x, y, w, h, color))
-  toes(d, 9.5, CHIN + 7.5 - (lift.p >= 1 ? 1 : 0))
+  toes(d, rows === REACHING ? 11.5 : 9.5, CHIN + 7.5 - (lift.p >= 1 ? 1 : 0))
 }
 /** All of him under his chin. His neck reaches up to his head if that is `by` higher than when he is at rest. */
 const rest = (d: Draw, by: number, isUp: boolean, draw: () => void): void => {
@@ -360,9 +360,11 @@ const reach = (d: Draw, far: number, down: number): void => {
   const arm = [[21, top, far - 20, 3], [25, down + 2, far - 24, 3]] as const
   if (rim !== undefined) arm.forEach(([x, y, w, h]) => d(x, y, w + 0.5, h + 0.5, rim))
   if (rim !== undefined) d(23, top - 0.5, far - 22, 0.5, rim)
-  ;[shoulder, ...arm].forEach(([x, y, w, h]) => d(x, y, w, h, CLAY))
-  d(shoulder[0], top + shoulder[3] - 1, shoulder[2] - 1, 1, shade)
-  d(20, top + 2, far - 19, 1, shade)
+  // The one on his far side is darker, as his far legs are.
+  const [light, low] = isUp ? [shade, mix(shade, '#000000', 0.12)] : [CLAY, shade]
+  ;[shoulder, ...arm].forEach(([x, y, w, h]) => d(x, y, w, h, light))
+  d(shoulder[0], top + shoulder[3] - 1, shoulder[2] - 1, 1, low)
+  d(20, top + 2, far - 19, 1, low)
   if (isUp) {
     // Turned to the screen he reaches with the arm on his far side, so the rest of him is in front of it.
     const torso = (): void => rest(from(...core), by, true, () => standing(from(...core), REACHING, []))
