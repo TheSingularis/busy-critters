@@ -55,8 +55,11 @@ before(async () => {
 })
 after(() => browser?.close())
 
-/** The window that gets the taps and the keyboard. A new emulator can put its home screen over Firefox, and WebDriver doesn't notice. */
-const front = () => adb('shell', 'dumpsys', 'window').match(/mCurrentFocus.*/)?.[0] ?? ''
+/**
+ * The windows that get the taps and the keyboard, one for each display. The emulator can have a second display with a home screen
+ * of its own, and list that first. On the first, its home screen can also come up over Firefox, and WebDriver doesn't notice.
+ */
+const front = () => (adb('shell', 'dumpsys', 'window').match(/mCurrentFocus.*/g) ?? []).join(' ')
 const isFront = () => front().includes(`${android}/`)
 const toFront = async when => {
   if (await until(isFront, Boolean, 2000)) return
@@ -187,11 +190,12 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
     }
     assert.equal(await until(press, Boolean, 20_000), true, `the keyboard is there. In front: ${front()}`)
     await wait(1500)
-    const seen = await until(place, isOn)
-    assert.ok(isOn(seen), JSON.stringify(seen))
-    // He can be seen: above the keyboard, and not over the top of what is left of the page.
-    const view = await run('const { offsetTop, height } = visualViewport; return { offsetTop, height }')
-    assert.ok(seen.bottom <= view.offsetTop + view.height && seen.bottom > view.offsetTop, JSON.stringify([seen, view]))
+    // He can be seen: above the keyboard, and not over the top of what is left of the page. Firefox moves the page up to the
+    // message box by itself, and on a busy emulator only a while after the keyboard is there.
+    const both = async () => [await place(), await run('const { offsetTop, height } = visualViewport; return { offsetTop, height }')]
+    const isSeen = ([him, view]) => isOn(him) && him.bottom <= view.offsetTop + view.height && him.bottom > view.offsetTop
+    const seen = await until(both, isSeen, 10_000)
+    assert.ok(isSeen(seen), JSON.stringify(seen))
     assert.equal(await away(), false)
     await wait(1000)
     assert.ok(isOn(await until(place, isOn)))
