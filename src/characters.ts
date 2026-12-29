@@ -14,6 +14,9 @@ export type Character = {
   hand: string
   foot: string
   accent: string
+  /** PROTOTYPE: bib, and paws. */
+  chest?: string
+  sock?: string
   /** A thin line around him, for a coat that would be lost on a light or a dark page. */
   rim?: string
   /** What is around the pupil while the eyes are open, and what the eyes are drawn with while they are not. */
@@ -77,6 +80,7 @@ const cat = (coat: Coat): Character => {
     hand,
     foot,
     accent,
+    sock: hand,
     iris,
     ...(rim !== undefined && { rim }),
     ...(lid !== undefined && { lid }),
@@ -147,6 +151,8 @@ export const CHARACTERS: readonly [Character, ...Character[]] = [
     hand: '#a87b40',
     foot: '#a87b40',
     accent: '#a87b40',
+    chest: '#f3e6cf',
+    sock: '#f3e6cf',
     tall: 0,
     ears: [],
     behind: (d, h) => {
@@ -245,6 +251,7 @@ export const CHARACTERS: readonly [Character, ...Character[]] = [
       both(d, 24, 0, -4, 3, 2, '#6f60a8')
     },
     front: (d, h) => {
+      d(5, 10, 14, h - 10, '#8d7fc4')
       d(2, 2, 20, 8, '#f1e8d8')
       d(1, 3, 22, 6, '#f1e8d8')
       if (h < 15) return
