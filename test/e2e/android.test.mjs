@@ -67,8 +67,13 @@ const toFront = async when => {
     adb('shell', 'monkey', '-p', android, '-c', 'android.intent.category.LAUNCHER', '1')
     return until(isFront, Boolean, 8000)
   }
-  const running = () => adb('shell', `pidof ${android} || echo none`).trim()
-  assert.ok(await until(open, Boolean, 30_000), `Firefox comes to the front. There now: ${front()}. Its processes: ${running()}`)
+  if (await until(open, Boolean, 30_000)) return
+  // What Android itself says of it. This is a new emulator with a test page in it, so there is nothing private in there.
+  const lines = (what, isIt, most) => adb('shell', ...what).split('\n').filter(line => isIt.test(line)).slice(-most).join('\n')
+  console.log(lines(['dumpsys', 'activity', 'activities'], /ResumedActivity|mFocusedApp|\* Hist|state=/, 30))
+  console.log(lines(['dumpsys', 'window'], /mCurrentFocus|mFocusedApp|mFocusedWindow|keyguard.*show/i, 15))
+  console.log(lines(['logcat', '-d', '-b', 'main,system,crash,events'], /ActivityTaskManager|ActivityManager|AndroidRuntime|WindowManager|am_anr|am_crash|am_kill|am_proc_died|wm_|GeckoSession|F DEBUG/, 120))
+  assert.fail(`Firefox comes to the front. There now: ${front()}`)
 }
 
 const run = (code, ...args) => driver.executeScript(code, ...args)
