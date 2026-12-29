@@ -1,6 +1,6 @@
 /**
- * Everyone he can be. Each is drawn from rectangles in his own small pixels, over a body 24 wide and usually 16 high,
- * and brings only what makes it itself: a coat, ears, a face, perhaps a tail. Every movement comes from upstream.
+ * Everyone he can be. Each is drawn from rectangles in his own small pixels, over a head 24 wide with a body that `skin.ts`
+ * draws, and brings only what makes it itself: a coat, ears, a face, perhaps a tail. Every movement comes from upstream.
  */
 
 /** Draws one rectangle. `x` and `y` count from the top left of the body, or of the head for what is on the face. */
@@ -14,13 +14,17 @@ export type Character = {
   hand: string
   foot: string
   accent: string
-  /** PROTOTYPE: bib, and paws. */
+  /** Under his chin: his paws, his chest, what is in the shade and what marks his coat, if it is not made up from the others. */
+  paw?: string
   chest?: string
-  sock?: string
   shade?: string
-  marks?: readonly [string, string]
-  tail?: string
-  tip?: string
+  marks?: string
+  /** What is on his chest as he sits, seen from the front. */
+  bib?: string
+  /** Patches on him as he stands, from the top left of his head. */
+  spots?: readonly (readonly [x: number, y: number, w: number, h: number, color: string])[]
+  /** All one round body, with wings for arms and two small feet. The others have a head, and sit under it. */
+  isBird?: true
   /** A thin line around him, for a coat that would be lost on a light or a dark page. */
   rim?: string
   /** What is around the pupil while the eyes are open, and what the eyes are drawn with while they are not. */
@@ -52,9 +56,6 @@ const both = (d: Draw, w: number, x: number, y: number, across: number, down: nu
 // ---- Cats ----
 
 type Coat = {
-  chest?: string
-  sock?: string
-  shade?: string
   id: string
   name: string
   body: string
@@ -74,10 +75,12 @@ type Coat = {
   muzzle: string
   nose: string
   whisker: string
+  chest: string
+  shade?: string
 }
 const PUPIL = '#1f1e1d'
 const cat = (coat: Coat): Character => {
-  const { id, name, body, hand, foot, accent, rim, iris, lid, inner, stripe, mask, patches, muzzle, nose, whisker } = coat
+  const { id, name, body, hand, foot, accent, rim, iris, lid, inner, stripe, mask, patches, muzzle, nose, whisker, chest, shade } = coat
   const { ear = body, tail = hand, tip = tail } = coat
 
   return {
@@ -87,12 +90,10 @@ const cat = (coat: Coat): Character => {
     hand,
     foot,
     accent,
-    sock: coat.sock ?? hand,
-    ...(coat.chest !== undefined && { chest: coat.chest }),
-    ...(coat.shade !== undefined && { shade: coat.shade }),
-    marks: patches !== undefined ? [patches[1], patches[0]] : stripe !== undefined ? [stripe, stripe] : [body, body],
-    tail,
-    tip,
+    chest,
+    ...(shade !== undefined && { shade }),
+    ...(stripe !== undefined && { marks: stripe }),
+    ...(patches !== undefined && { spots: [[3, 14, 5, 3, patches[0]], [10, 17, 3, 2, patches[1]]] as const }),
     iris,
     ...(rim !== undefined && { rim }),
     ...(lid !== undefined && { lid }),
@@ -112,14 +113,12 @@ const cat = (coat: Coat): Character => {
       d(11, 0, 2, 4, stripe)
       d(14, 0, 2, 3, stripe)
       both(d, 24, 0, 6, 2, 1, stripe)
-      both(d, 24, 0, 13, 2, 1, stripe)
     },
     front: d => {
       both(d, 24, 2, -2, 3, 2, inner)
       if (patches !== undefined) {
         d(1, 0, 9, 7, patches[0])
         d(16, 0, 7, 5, patches[1])
-        d(15, 12, 6, 4, patches[0])
       }
       if (mask !== undefined) {
         d(2, 3, 20, 8, mask)
@@ -151,11 +150,11 @@ const cat = (coat: Coat): Character => {
 }
 
 export const CHARACTERS: readonly [Character, ...Character[]] = [
-  cat({ id: 'tabby', chest: '#b9bdc4', name: 'Grey tabby', body: '#8f959e', hand: '#6c727c', foot: '#5d636d', accent: '#6c727c', stripe: '#5d636d', inner: '#e8a0ae', muzzle: '#f4f1ea', nose: '#d9778b', iris: '#b9d66b', whisker: '#4d525a' }),
-  cat({ id: 'black', chest: '#5b5868', shade: '#393743', name: 'Black cat', body: '#45434f', hand: '#33313b', foot: '#33313b', accent: '#7d7990', rim: '#8d8a9c', inner: '#94707f', muzzle: '#64616f', nose: '#c08090', iris: '#f2c744', lid: '#f2c744', whisker: '#b9b7c4' }),
-  cat({ id: 'ginger', chest: '#f8cd8e', name: 'Ginger cat', body: '#eda54a', hand: '#cf842c', foot: '#cf842c', accent: '#cf842c', stripe: '#c4761f', inner: '#f0a9a0', muzzle: '#fdf6e8', nose: '#d9778b', iris: '#a8cf7a', whisker: '#8a5417' }),
-  cat({ id: 'siamese', chest: '#f8f0e0', shade: '#c9b496', name: 'Siamese', body: '#eadcc4', hand: '#5b4639', foot: '#5b4639', accent: '#8a6f5b', rim: '#bfae93', ear: '#5b4639', mask: '#a08470', inner: '#a88076', muzzle: '#6d5545', nose: '#2b211b', iris: '#6cb8f0', whisker: '#fff8ea' }),
-  cat({ id: 'calico', chest: '#fffdf8', shade: '#d8cebd', name: 'Calico', body: '#f7f2e8', hand: '#cfc4b2', foot: '#b5a994', accent: '#e39a3f', rim: '#b5a994', tail: '#3f3b3a', tip: '#e39a3f', patches: ['#e39a3f', '#57514f'], inner: '#e8a0ae', muzzle: '#fffdf8', nose: '#d9778b', iris: '#b9d66b', whisker: '#9b9284' }),
+  cat({ id: 'tabby', name: 'Grey tabby', body: '#8f959e', hand: '#6c727c', foot: '#5d636d', accent: '#6c727c', stripe: '#5d636d', inner: '#e8a0ae', muzzle: '#f4f1ea', nose: '#d9778b', iris: '#b9d66b', whisker: '#4d525a', chest: '#b9bdc4' }),
+  cat({ id: 'black', name: 'Black cat', body: '#45434f', hand: '#33313b', foot: '#33313b', accent: '#7d7990', rim: '#8d8a9c', inner: '#94707f', muzzle: '#64616f', nose: '#c08090', iris: '#f2c744', lid: '#f2c744', whisker: '#b9b7c4', chest: '#5b5868', shade: '#393743' }),
+  cat({ id: 'ginger', name: 'Ginger cat', body: '#eda54a', hand: '#cf842c', foot: '#cf842c', accent: '#cf842c', stripe: '#c4761f', inner: '#f0a9a0', muzzle: '#fdf6e8', nose: '#d9778b', iris: '#a8cf7a', whisker: '#8a5417', chest: '#f8cd8e' }),
+  cat({ id: 'siamese', name: 'Siamese', body: '#eadcc4', hand: '#5b4639', foot: '#5b4639', accent: '#8a6f5b', rim: '#bfae93', ear: '#5b4639', mask: '#a08470', inner: '#a88076', muzzle: '#6d5545', nose: '#2b211b', iris: '#6cb8f0', whisker: '#fff8ea', chest: '#f8f0e0', shade: '#c9b496' }),
+  cat({ id: 'calico', name: 'Calico', body: '#f7f2e8', hand: '#cfc4b2', foot: '#b5a994', accent: '#e39a3f', rim: '#b5a994', tail: '#3f3b3a', tip: '#e39a3f', patches: ['#e39a3f', '#57514f'], inner: '#e8a0ae', muzzle: '#fffdf8', nose: '#d9778b', iris: '#b9d66b', whisker: '#9b9284', chest: '#fffdf8', shade: '#d8cebd' }),
   {
     id: 'dog',
     name: 'Dog',
@@ -163,8 +162,9 @@ export const CHARACTERS: readonly [Character, ...Character[]] = [
     hand: '#a87b40',
     foot: '#a87b40',
     accent: '#a87b40',
+    paw: '#f3e6cf',
     chest: '#f3e6cf',
-    sock: '#f3e6cf',
+    bib: '#f3e6cf',
     tall: 0,
     ears: [],
     behind: (d, h) => {
@@ -195,6 +195,7 @@ export const CHARACTERS: readonly [Character, ...Character[]] = [
   {
     id: 'penguin',
     name: 'Penguin',
+    isBird: true,
     body: '#2f4058',
     hand: '#22304a',
     foot: '#f0a63a',
@@ -226,7 +227,6 @@ export const CHARACTERS: readonly [Character, ...Character[]] = [
     hand: '#b9aa9b',
     foot: '#a89888',
     chest: '#f3ece2',
-    sock: '#b9aa9b',
     accent: '#d08a9c',
     rim: '#a89888',
     tall: 9,
@@ -254,6 +254,7 @@ export const CHARACTERS: readonly [Character, ...Character[]] = [
   {
     id: 'owl',
     name: 'Owl',
+    isBird: true,
     body: '#6f60a8',
     hand: '#4d4183',
     foot: '#e8a33d',

@@ -52,3 +52,30 @@ for (const { id, name } of CHARACTERS) describe(name, () => {
     assert.ok(tallest >= HEIGHT - 0.5, `${tallest}`)
   })
 })
+
+/** His head, as the only piece of that size, and how much lower than that he is still all there, in the middle of him. */
+const headOf = parts => parts.findLast(([, , w, h, color]) => w === 20 && h === 12 && inkOf(color) === current().body)
+describe('head and body', () => {
+  for (const { id, name, isBird } of CHARACTERS) if (!isBird) test(`${name} has no gap under the head, however far that moves`, () => {
+    become(id)
+    let seen = 0
+    for (const { name: what, lasts, draw } of ANIMATIONS) for (let t = 0; t < Math.max(30, lasts); t++) {
+      const parts = draw(t)
+      const head = headOf(parts)
+      if (head === undefined || what.startsWith('Arrives')) continue
+      seen++
+      for (const x of [head[0] + 7, head[0] + 12]) for (let y = head[1] + 11.75; y < Math.min(HEIGHT, head[1] + 17); y += 0.5)
+        assert.ok(parts.some(([a, b, w, h]) => x >= a && x < a + w && y >= b && y < b + h), `${what} at ${t}, ${y - head[1]} under the top of the head`)
+    }
+    assert.ok(seen > 1000, `${seen}`)
+  })
+  test('the tail stays with the body while the head moves', () => {
+    become('calico')
+    for (const what of ['command, computer 1', 'command, computer 3', 'command, computer 4', 'command, computer 5', 'Sways', 'Yawns', 'Stretches', 'Hums a tune']) {
+      const { lasts, draw } = ANIMATIONS.find(({ name }) => name === what)
+      const all = Array.from({ length: lasts }, (_, t) => draw(t))
+      assert.ok(new Set(all.map(parts => String(headOf(parts)))).size > 1, `${what}: the head doesn't move`)
+      assert.equal(new Set(all.map(parts => JSON.stringify(parts.filter(([, , , , color]) => color === '#3f3b3a')))).size, 1, what)
+    }
+  })
+})
