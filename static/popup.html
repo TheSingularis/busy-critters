@@ -34,6 +34,11 @@
   .notice[hidden] { display: none }
   .notice p { margin: 0 }
   #allow { font: inherit; width: 100%; min-height: 34px; margin-top: 10px }
+  details { margin-top: 12px }
+  summary { min-height: 24px; cursor: pointer }
+  details p { margin: 4px 0; font-size: 12px }
+  #own { display: block; font-size: 12px }
+  #address { font: inherit; font-size: 14px; box-sizing: border-box; width: 100%; min-height: 30px; margin-top: 4px }
   footer { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; font-size: 12px }
   footer nav { display: flex; gap: 14px }
   footer a { display: inline-flex; align-items: center; min-height: 24px; color: inherit }
@@ -43,6 +48,10 @@
     .row { min-height: 48px }
     select { font: inherit; min-height: 40px }
     #allow { min-height: 48px }
+    summary { min-height: 48px; align-content: center }
+    details p, #own { font-size: 14px }
+    #address { font-size: 16px; min-height: 48px }
+    #others input { width: 24px; height: 24px }
     .choice label { min-height: 44px }
     #now button { min-height: 44px }
     #on { width: 24px; height: 24px }
@@ -52,12 +61,18 @@
   }
 </style>
 <div class="notice" id="access" hidden><p>Your critter can't appear until you allow Busy Critters on claude.ai.</p><button id="allow">Allow on claude.ai</button></div>
-<div class="notice" id="reload" role="status" hidden><p>Reload your open claude.ai tabs to see your critter.</p></div>
+<div class="notice" id="reload" role="status" hidden><p>Reload your open <span></span> tabs to see your critter.</p></div>
 <div class="choice" id="views" role="radiogroup" aria-label="Settings for"><label><input type="radio" name="view" value="critter" checked>Critter</label><label><input type="radio" name="view" value="outfit">Outfit</label></div>
 <div id="critter">
-<label class="row">Show on claude.ai <input type="checkbox" id="on"></label>
+<label class="row">Show my critter <input type="checkbox" id="on"></label>
 <label class="row">Size <select id="size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
 <fieldset><legend>Character</legend><div id="characters"></div></fieldset>
+<details id="more"><summary>Other AI sites (beta)</summary>
+<p>Unofficial, and off until you turn them on. Your critter knows less there than on claude.ai.</p>
+<div id="others"></div>
+<label id="own">Address of your Open WebUI <input type="text" id="address" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.168.1.10:3000"></label>
+<p id="wrong" role="alert" hidden>Type the address of your Open WebUI first.</p>
+</details>
 </div>
 <div id="outfit" hidden>
 <div id="worn">

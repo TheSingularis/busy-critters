@@ -23,5 +23,7 @@ export const takeOver = (leave: () => void, signal: AbortSignal): void => {
   window.dispatchEvent(new Event(OVER))
   window.addEventListener(OVER, leave, { signal })
 }
+/** Has `tap.ts` leave the page, where he is not wanted. */
+export const sendAway = (): void => void window.dispatchEvent(new Event(OVER))
 /** Takes away what extensions that are gone have left. One that is still there puts its own back. */
 export const clear = (): void => document.querySelectorAll(HOST).forEach(one => one.remove())

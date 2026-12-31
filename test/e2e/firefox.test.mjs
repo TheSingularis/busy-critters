@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test'
 import { By } from 'selenium-webdriver'
 import firefox from 'selenium-webdriver/firefox.js'
 import { open, POPUP } from './gecko.mjs'
-import { ACTS, THREAD_ACTS, until, WHOLE } from './server.mjs'
+import { ACTS, GROK_ACTS, THREAD_ACTS, until, WHOLE } from './server.mjs'
 
 let browser, server, driver, file, addon
 before(async () => {
@@ -140,6 +140,42 @@ describe('in Firefox', { timeout: 120_000 }, () => {
     assert.equal(await shown(), '')
     await driver.close()
     await driver.switchTo().window(page)
+  })
+  test('another site has nobody until it is turned on in the settings, and nobody once it is off again', async () => {
+    const page = await driver.getWindowHandle()
+    const grok = server.url.replace('claude.ai', 'grok.com').replace('new', 'c/conv1')
+    const visit = async is => until(async () => {
+      await driver.get(grok)
+      await new Promise(done => setTimeout(done, 1500))
+      return count()
+    }, now => now === is)
+    assert.equal(await visit(0), 0)
+    await driver.switchTo().newWindow('tab')
+    const settings = await driver.getWindowHandle()
+    await driver.get(POPUP)
+    await driver.findElement(By.css('summary')).click()
+    const box = () => driver.findElement(By.id('site-grok'))
+    await (await box()).click()
+    assert.equal(await until(() => driver.executeScript("return document.querySelector('#reload').hidden ? '' : document.querySelector('#reload').textContent"), Boolean), 'Reload your open Grok tabs to see your critter.')
+    assert.equal(await (await box()).isSelected(), true)
+    await driver.switchTo().window(page)
+    assert.equal(await visit(1), 1)
+    await driver.executeScript("acts.length = 0; connect('/ws/mgw/')")
+    assert.deepEqual((await until(() => driver.executeScript('return acts'), now => now.includes('done'))).filter(one => one !== 'think'), GROK_ACTS)
+    await driver.switchTo().window(settings)
+    await driver.navigate().refresh()
+    assert.equal(await until(async () => (await box()).isSelected(), Boolean), true)
+    await (await box()).click()
+    await driver.switchTo().window(page)
+    assert.equal(await until(count, now => now === 0), 0)
+    assert.equal(await visit(0), 0)
+    await driver.switchTo().window(settings)
+    await driver.close()
+    await driver.switchTo().window(page)
+    await driver.get(server.url)
+    assert.equal(await until(count, now => now === 1), 1)
+    // `tap.ts` asks twice a second who is there, and only clears up after someone it has heard.
+    await new Promise(done => setTimeout(done, 1000))
   })
   test('when the extension is removed he goes, and the page still works', async () => {
     await driver.uninstallAddon(addon)

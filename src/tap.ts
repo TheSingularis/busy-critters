@@ -1,20 +1,26 @@
 /**
- * Runs in the page itself, before claude.ai's own code. Reads a copy of what the page is sent about Claude's answers and
+ * Runs in the page itself, before the site's own code. Reads a copy of what the page is sent about the answers and
  * passes on what kind of thing is happening. No text leaves this file, nothing is sent anywhere, and the page always gets
  * its own responses untouched.
  *
- * An ordinary chat streams one answer for each request. A thread of a project or of Claude Code has one stream, or one
+ * What it reads depends on the site: `sites.ts` says so. Nothing is read on a site that is only looked at.
+ *
+ * On claude.ai an ordinary chat streams one answer for each request. A thread of a project or of Claude Code has one stream, or one
  * WebSocket, for all of its answers: `thread.ts` follows those. A project's page has one stream for its chat and all of its
  * threads, which `project.ts` follows.
  */
+import { Bots, Grok } from './grok'
 import { BACK, clear, HOST, isAnswered, NEWS, takeOver } from './life'
 import { newsOf } from './news'
 import type { News } from './news'
 import { Project } from './project'
+import { siteAt } from './sites'
 import { Thread } from './thread'
+import { WebUI } from './webui'
 
 /** The version and a number made from the code itself. `scripts/build.mjs` puts it in. */
 const BUILD = '__BUILD__'
+const SITE = siteAt(location.hostname)
 const PATH = /\/(retry_)?completion$/
 /** Threads whose streams are read at once. The page may have let go of an older one without a word. */
 const MOST_THREADS = 6
@@ -59,7 +65,7 @@ const urlOf = (input: unknown): URL | undefined => {
     return undefined
   }
 }
-const isTheirs = ({ hostname }: URL): boolean => /(^|\.)(claude\.ai|claude\.com|anthropic\.com)$/.test(hostname)
+const isTheirs = ({ hostname, host }: URL): boolean => (SITE.id === 'claude' ? /(^|\.)(claude\.ai|claude\.com|anthropic\.com)$/.test(hostname) : host === location.host)
 
 /** What came through each connection, by kind and number alone, for `busyCritters()`. */
 const seen = new Map<string, Record<string, number>>()
@@ -236,11 +242,33 @@ const follow = async (id: number, url: URL, copy: Response, isKnown: boolean): P
   if (isStarted) tell({ k: 'end', id, how })
 }
 
+/** The page's address names the chat that it shows. */
+const isShown = (chat: string): boolean => location.href.includes(chat)
+const looksEvery = (one: { look(): void }): void => {
+  const looking = setInterval(() => one.look(), 500)
+  signal.addEventListener('abort', () => clearInterval(looking))
+}
+/** One for the page: its connections come and go. */
+const makers = {
+  grok: () => new Grok(++last, tell, isShown),
+  bots: () => new Bots(++last, tell, isShown),
+  webui: () => new WebUI(++last, tell, isShown),
+}
+const made = new Map<string, unknown>()
+const the = <K extends keyof typeof makers>(key: K): ReturnType<(typeof makers)[K]> => {
+  const known = made.get(key) ?? makers[key]()
+  if (!made.has(key)) {
+    made.set(key, known)
+    looksEvery(known as { look(): void })
+  }
+  return known as ReturnType<(typeof makers)[K]>
+}
+
 type Page = Window & typeof globalThis
 /** Puts ours in the place of something of the page's, until this file leaves. */
 const replace = <K extends 'fetch' | 'WebSocket' | 'EventSource' | 'Worker' | 'SharedWorker'>(key: K, wrap: (theirs: Page[K]) => Page[K]): void => {
   const theirs: Page[K] = window[key]
-  if (typeof theirs !== 'function') return
+  if (typeof theirs !== 'function' || !(SITE.taps as readonly string[]).includes(key)) return
   const ours = wrap(theirs)
   window[key] = ours
   signal.addEventListener('abort', () => {
@@ -258,6 +286,10 @@ replace('fetch', theirs => new Proxy(theirs, {
       const url = urlOf(input)
       const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
       if (url === undefined || !isTheirs(url)) return asked
+      if (SITE.id === 'webui') {
+        if (method === 'GET' && WebUI.asksForChildren(url.pathname)) void asked.then(response => (response.ok && !signal.aborted ? response.clone().json() : undefined)).then(all => the('webui').hearChildren(url.pathname, all)).catch(() => undefined)
+        return asked
+      }
       const isKnown = url.origin === location.origin && method === 'POST' && PATH.test(url.pathname)
       const id = ++last
       if (isKnown) tell({ k: 'start', id })
@@ -287,10 +319,35 @@ replace('fetch', theirs => new Proxy(theirs, {
   },
 }))
 
+/** The same for the other sites, which have one connection for all of their chats. */
+const listenElsewhere = (how: string, source: EventTarget, url: URL): void => {
+  const key = SITE.id === 'webui' ? 'webui' : url.pathname.startsWith('/ws/mgw/') ? 'grok' : url.pathname.startsWith('/ws/bot/') ? 'bots' : undefined
+  if (key === undefined) return
+  source.addEventListener('message', event => {
+    const { data } = event as MessageEvent<unknown>
+    if (typeof data !== 'string') return
+    if (key === 'webui') {
+      const isHeard = the(key).hear(data)
+      if (isHeard) note(how, url, 'event')
+      return
+    }
+    try {
+      const message = JSON.parse(data)
+      note(how, url, key === 'grok' ? String(message?.event?.type) : String(message?.params?.channel ?? 'result'))
+      the(key).hear(message)
+    } catch (error) {
+      note(how, url, `FAILED ${(error as Error).name}`)
+    }
+  }, { signal })
+  if (key === 'grok') return
+  source.addEventListener('open', () => the(key).open(), { signal })
+  source.addEventListener('close', () => the(key).close(), { signal })
+}
 /** What comes in on a connection that stays open, one message at a time. */
 const listen = (how: string, source: EventTarget, address: unknown): void => {
   const url = urlOf(address)
   if (url === undefined || !isTheirs(url)) return
+  if (SITE.id !== 'claude') return listenElsewhere(how, source, url)
   let thread: Thread | undefined
   const hear = (event: Event): void => {
     const { data } = event as MessageEvent<unknown>
@@ -355,7 +412,7 @@ const report = (): string => {
   const input = [...document.querySelectorAll('[contenteditable="true"], textarea')].at(-1)
   const buttons = [...(input?.closest('form, fieldset') ?? input?.parentElement?.parentElement?.parentElement?.parentElement)?.querySelectorAll('button') ?? []]
 
-  return JSON.stringify({ build: BUILD, began: Math.round(began / 1000), page: plain(location.pathname), thread: threadHere() !== undefined, critters: hosts.map(({ dataset: { act, stop, helpers } }) => [act, stop, helpers]), mains: [...document.querySelectorAll('main')].map(one => one.contains(input ?? null)), marked: document.querySelectorAll('[data-is-streaming]').length, buttons: buttons.map(one => [one.getAttribute('aria-label'), one.dataset.testid]), told, seen: Object.fromEntries(seen) }, null, 1)
+  return JSON.stringify({ build: BUILD, site: SITE.id, began: Math.round(began / 1000), page: plain(location.pathname), thread: threadHere() !== undefined, critters: hosts.map(({ dataset: { act, stop, helpers } }) => [act, stop, helpers]), mains: [...document.querySelectorAll('main')].map(one => one.contains(input ?? null)), marked: document.querySelectorAll('[data-is-streaming]').length, buttons: buttons.map(one => [one.getAttribute('aria-label'), one.dataset.testid]), told, seen: Object.fromEntries(seen) }, null, 1)
 }
 
 /** Leaves the page as it was. */

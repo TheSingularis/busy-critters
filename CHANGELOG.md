@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.6
+
+- Beta: your critter can also live on ChatGPT, Gemini, Grok (with Grok Bot) and your own Open WebUI. All of it is unofficial, and off until you turn it on under "Other AI sites" in the settings. Your browser asks you about each site
+- It knows less there than on claude.ai. On Open WebUI and Grok it follows the steps of an answer. On ChatGPT and Gemini it only goes by what the page shows, so mostly thinking, writing and done
+
 ## 0.3.5
 
 - If your browser doesn't let Busy Critters onto claude.ai, the settings now say so, and have a button to allow it

@@ -11,7 +11,7 @@ class Socket extends EventTarget {
   heard = []
   addEventListener(name) { this.heard.push(name) }
 }
-const page = (answer, before, isThere = true) => {
+const page = (answer, before, isThere = true, address = 'https://claude.ai/new') => {
   const told = []
   const [window, messages] = [new EventTarget(), new EventTarget()]
   const left = [{ style: { display: 'none' }, dataset: {}, remove: () => left.pop() }]
@@ -28,7 +28,7 @@ const page = (answer, before, isThere = true) => {
   if (isThere) comes()
   before?.(window)
   vm.runInNewContext(code, {
-    window, location: { origin: 'https://claude.ai', href: 'https://claude.ai/new', pathname: '/new' }, document: { querySelectorAll: name => (name === 'busy-critters' ? [...left] : []) },
+    window, location: new URL(address), document: { querySelectorAll: name => (name === 'busy-critters' ? [...left] : []) },
     Request, URL, TextDecoder, Proxy, Reflect, performance, setTimeout, clearTimeout, Event, AbortController, setInterval: tick => (ticks.add(tick), tick), clearInterval: tick => ticks.delete(tick),
   })
   return { window, comes, extension, told, left, ticks, tick: () => ticks.forEach(one => one()), news: () => told.map(({ news }) => news), say: data => messages.dispatchEvent(new CustomEvent('message', { detail: data })), post: (path = COMPLETION, init) => window.fetch(path, { method: 'POST', ...init }) }
@@ -140,7 +140,8 @@ describe('the page script', () => {
     await other.window.fetch('/api/events')
     const answer = page(async () => stream(WHOLE))
     await answer.window.fetch('/api/new_way_to_answer', { method: 'POST' })
-    await later()
+    // On a busy computer the pieces of it take longer than usual.
+    for (let i = 0; i < 50 && answer.news().at(-1)?.k !== 'end'; i++) await later()
     assert.deepEqual([other.told.length, answer.news().length], [0, 6])
   })
   describe("a project's page", () => {
@@ -277,5 +278,53 @@ describe('the page script', () => {
       window.dispatchEvent(new Event('busy-critters-over'))
       assert.deepEqual([window.fetch, ticks.size], [fetch, 0])
     })
+  })
+})
+
+describe('on the other sites', () => {
+  /** A connection that says what it is told to. */
+  class Talking extends EventTarget {
+    says(data) { this.dispatchEvent(Object.assign(new Event('message'), { data })) }
+  }
+  const at = (address, answer = () => Promise.resolve(new Response('{}'))) => page(answer, window => Object.assign(window, { WebSocket: Talking, EventSource: Talking }), true, address)
+  for (const address of ['https://chatgpt.com/c/1', 'https://gemini.google.com/app']) test(`${new URL(address).hostname} is only looked at: nothing that it is sent is read`, async () => {
+    const answer = () => Promise.resolve(stream(WHOLE))
+    const { window, news } = at(address, answer)
+    assert.equal(window.fetch, answer)
+    assert.equal(window.WebSocket, Talking)
+    assert.equal(window.EventSource, Talking)
+    await window.fetch('/backend-api/f/conversation', { method: 'POST' })
+    assert.deepEqual(news(), [])
+  })
+  test('grok.com: only its two connections for chats and bots, and no words', () => {
+    const answer = () => Promise.resolve(new Response('{}'))
+    const { window, news, told } = at('https://grok.com/c/conv1', answer)
+    assert.equal(window.fetch, answer)
+    const say = (socket, ...all) => all.forEach(one => socket.says(JSON.stringify(one)))
+    const events = [{ type: 'conversation.attached', conversation: { id: 'conv1' } }, { type: 'response.created' }, { type: 'response.chunk', chunk: { tool_usage_card: { tool_usage_card_id: 'a', bash: { args: { command: 'PRIVATE' } } } } }, { type: 'response.done', response: { status: 'completed', text: 'PRIVATE' } }].map(event => ({ session_id: 's', event }))
+    say(new window.WebSocket('wss://grok.com/ws/elsewhere/'), ...events)
+    say(new window.WebSocket('wss://example.com/ws/mgw/'), ...events)
+    assert.deepEqual(news(), [])
+    const socket = new window.WebSocket('wss://grok.com/ws/mgw/')
+    socket.says('not JSON PRIVATE')
+    say(socket, ...events)
+    assert.deepEqual(news().map(({ k }) => k), ['start', 'tool', 'end'])
+    assert.doesNotMatch(JSON.stringify(told) + window.busyCritters(), /PRIVATE|conv1/)
+  })
+  test('an Open WebUI: its connection, and the list of what goes on in the background', async () => {
+    const list = [{ id: 'x', type: 'subagent', status: 'running', title: 'PRIVATE' }]
+    const { window, news, told } = at('http://tower:3000/c/chat1', () => Promise.resolve(Response.json(list)))
+    new window.WebSocket('ws://tower:3000/ws/socket.io/?EIO=4').says(`42${JSON.stringify(['events', { chat_id: 'chat1', data: { type: 'chat:active', data: { active: true, title: 'PRIVATE' } } }])}`)
+    assert.deepEqual(await (await window.fetch('/api/v1/chats/chat1/children')).json(), list)
+    await window.fetch('/api/v1/chats/chat1')
+    await later()
+    assert.deepEqual(news().map(({ k }) => k), ['start', 'left'])
+    assert.doesNotMatch(JSON.stringify(told) + window.busyCritters(), /PRIVATE/)
+  })
+  test('where he is not wanted, all of it is given back', () => {
+    const { window } = at('https://grok.com/')
+    assert.notEqual(window.WebSocket, Talking)
+    window.dispatchEvent(new Event('busy-critters-over'))
+    assert.equal(window.WebSocket, Talking)
   })
 })

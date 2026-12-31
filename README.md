@@ -2,7 +2,7 @@
 
 <h1 align="center">Busy Critters</h1>
 
-<p align="center">A small animal on the claude.ai message box that acts out what Claude is doing.</p>
+<p align="center">A small animal on the message box of claude.ai, and in beta of other AI sites, that acts out what the AI is doing.</p>
 
 <p align="center"><img src="docs/characters.png" width="576" alt="Nine small pixel animals work at their computers: five cats, a dog, a penguin, a rabbit and an owl"></p>
 
@@ -11,7 +11,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue" alt="MIT licence"></a>
 </p>
 
-> Unofficial. Not made, endorsed or supported by Anthropic.
+> Unofficial. Not made, endorsed or supported by Anthropic, OpenAI, Google, xAI or Open WebUI.
 >
 > Built on [busy-clawd](https://github.com/samyin999/busy-clawd) by [samyin999](https://github.com/samyin999), which made the animation engine and inspired this project. See [NOTICE.md](NOTICE.md).
 
@@ -43,6 +43,29 @@ Right-click your critter, or hold a finger on it, to give it an outfit. In the s
 It follows ordinary chats, project chats and their threads, and Claude Code on the web. With a thread open beside a project's chat, each message box has a critter of its own.
 
 Click or tap your critter and it waves.
+
+## Other AI sites (beta)
+
+Your critter can also live on these sites. They are off until you turn them on.
+
+| Site | What your critter goes by | What it shows |
+|---|---|---|
+| Open WebUI | The page's own connection | Thinking, tools, writing, questions, helpers for subagents, stops and errors |
+| Grok and Grok Bot | The page's own connection | Thinking, tools, writing, questions, helpers for other bots at work, and letters between bots |
+| ChatGPT | The stop button, the text on the page and a few status lines | Thinking, writing, done, and web searches (in English only) |
+| Gemini | The stop button and the text on the page | Thinking, writing and done |
+
+This is a beta. Open WebUI was tested with version 0.14.3. The others were only tested on pages that stand in for the real ones, and the names of the parts of Gemini's page are not confirmed.
+
+To turn on a site:
+
+1. Select the extension's icon.
+2. Open **Other AI sites (beta)**.
+3. For Open WebUI, type its address, such as `192.168.1.10:3000`.
+4. Select the site, and accept the browser's question. If the settings close, open them again.
+5. Reload any open tabs of the site.
+
+To turn off a site, clear its box. The extension then gives back its access to the site.
 
 ## Characters
 
@@ -102,7 +125,7 @@ You need a Mac with Xcode. Run `npm ci`, `npm run build` and `bash scripts/safar
 
 ## Privacy
 
-The extension reads a copy of the reply stream inside your browser. It uses the event types, the tool names, and whether a message comes from another thread. It never keeps or passes on the text. It makes no network requests. Its only permissions are `storage`, for your settings, and access to claude.ai. See [PRIVACY.md](PRIVACY.md).
+The extension reads a copy of the reply stream inside your browser. It uses the event types, the tool names, and whether a message comes from another thread. It never keeps or passes on the text. It makes no network requests. Its permissions are `storage`, for your settings, `scripting`, to put your critter on the other sites that you turn on, and access to claude.ai. It has access to another site only if you turn that site on. See [PRIVACY.md](PRIVACY.md).
 
 ## Development
 
@@ -141,6 +164,10 @@ This repository is a layer on busy-clawd, not a copy of it. The build gets busy-
 | `src/tap.ts` | Reads a copy of the reply streams and WebSockets in the page |
 | `src/thread.ts` | Follows the messages of a project thread or a Claude Code session |
 | `src/project.ts` | Follows the chat and the threads of a project page |
+| `src/sites.ts` | The other sites: their addresses, and what to look for on their pages |
+| `src/webui.ts`, `src/grok.ts` | Follow the connections of Open WebUI and Grok |
+| `src/chats.ts` | Keeps apart the chats that come over one connection |
+| `src/background.ts` | Puts the critter on the other sites that are turned on |
 | `src/acts.ts` | Says which action goes with each tool |
 | `src/brain.ts` | Changes events into actions |
 | `src/pet.ts` | Draws on a canvas and keeps time |
@@ -180,11 +207,12 @@ If a patch does not apply:
 
 - **The critter does not appear:** correct `PAGE.input` in `src/page.ts`.
 - **It appears but does not react:** correct `PATH` in `src/tap.ts`, `src/project.ts` for projects, or `src/thread.ts` for Claude Code. Until then it follows the stop button and the text that grows on the page.
+- **On another site:** correct its `page` in `src/sites.ts`, or `src/webui.ts` or `src/grok.ts`.
 - **It does the wrong thing for a tool:** correct `src/acts.ts`.
 
 To see what the page receives:
 
-1. Open claude.ai while Claude works.
+1. Open claude.ai, or the other site, while the AI works.
 2. Open the browser console.
 3. Run `copy(busyCritters())`.
 4. Paste the result into an issue.

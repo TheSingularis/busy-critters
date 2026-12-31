@@ -9,7 +9,7 @@ import { Command } from 'selenium-webdriver/lib/command.js'
 import { zip } from '../../scripts/files.mjs'
 import { ROOT } from '../../scripts/lib.mjs'
 import { TARGETS } from '../../scripts/targets.mjs'
-import { serve } from './server.mjs'
+import { HOSTS, serve } from './server.mjs'
 
 /** Firefox gives each extension an address made at random, unless it finds one here. */
 const UUID = 'b5d1c0de-0000-4000-8000-000000000001'
@@ -37,8 +37,8 @@ export const open = async ({ android, args = [], prefs = {} }) => {
     const options = new firefox.Options()
     options.setAcceptInsecureCerts(true)
     const all = {
-      // Finds claude.ai on this computer, and takes the certificate made for it.
-      'network.dns.localDomains': 'claude.ai',
+      // Finds claude.ai and the others on this computer, and takes the certificate made for it.
+      'network.dns.localDomains': ['claude.ai', ...HOSTS].join(),
       'network.stricttransportsecurity.preloadlist': false,
       'network.proxy.type': 0,
       'extensions.webextensions.uuids': JSON.stringify({ [TARGETS.firefox.browser_specific_settings.gecko.id]: UUID }),

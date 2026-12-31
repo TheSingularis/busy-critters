@@ -1,18 +1,14 @@
-/** Finds what is needed of claude.ai's page: its message boxes, its stop button, and whether an answer is being written. */
+/** Finds what is needed of the page: its message boxes, its stop button, and whether an answer is being written. `sites.ts` has the names. */
 import type { Act } from 'upstream-types'
 import { actIn, overIn } from './acts'
+import { siteAt } from './sites'
 
-/** All that this relies on in claude.ai's page. When the site changes, look here first. */
-const PAGE = {
-  input: ['[data-testid="chat-input"]', 'div.ProseMirror[contenteditable="true"]'],
-  stop: ['[data-testid="chat-input-stop"]', 'button[aria-label="Stop response"]'],
-  /** What a stop button in the message box may be called, where it is none of those. The microphone has one too. */
-  stops: /^(stop|interrupt)\b(?!.*(record|dictat|listen|voice|mic))/i,
-  /** The line that says what Claude is at, and the part of it that is read out. */
-  status: '[data-testid="TurnStatus"]',
-  says: '[role="status"], [data-testid="status"]',
-  writing: '[data-is-streaming="true"]',
-}
+const { page: PAGE, id: SITE } = siteAt(location.hostname)
+/** What a stop button in the message box may be called, where it has no name that is known. The microphone has one too. */
+const STOPS = /^(stop|interrupt)\b(?!.*(record|dictat|listen|voice|mic))/i
+/** claude.ai's line that says what Claude is at, and the part of it that is read out. */
+const LINE = '[data-testid="TurnStatus"]'
+const SAYS = '[role="status"], [data-testid="status"]'
 
 export const isShown = (one: Element): boolean => {
   const { width, height } = one.getBoundingClientRect()
@@ -73,7 +69,7 @@ export const places = (): Place[] => {
 export const stopIn = ({ box, panel }: Place): 'name' | 'label' | 'shape' | undefined => {
   if (find(PAGE.stop, panel) !== undefined) return 'name'
   const buttons = [...box.querySelectorAll('button')].filter(isShown)
-  if (buttons.some(one => PAGE.stops.test(one.getAttribute('aria-label') ?? one.title) || /(^|-)(stop|interrupt)(-|$)/.test(one.dataset.testid ?? ''))) return 'label'
+  if (buttons.some(one => STOPS.test(one.getAttribute('aria-label') ?? one.title) || /(^|-)(stop|interrupt)(-|$)/.test(one.dataset.testid ?? ''))) return 'label'
   // A label that says something else, such as that the microphone is on, counts for more than the picture.
   return buttons.some(one => !/record|dictat|listen|voice|mic/i.test(one.getAttribute('aria-label') ?? '') && [...one.querySelectorAll('svg')].some(isSquare)) ? 'shape' : undefined
 }
@@ -83,13 +79,26 @@ export type Status = { act: Act | undefined; agents: number; over: Act[] }
 const AGENT = /^Running an agent$/
 const AGENTS = /^(?:Running )?(\d+) agents$/
 const MOST_AGENTS = 20
-export const statusIn = ({ panel }: Place): Status => {
-  const line = [...panel.querySelectorAll(PAGE.status)].at(-1)
-  const said = line?.querySelector(PAGE.says)?.textContent?.trim() ?? ''
+/** On other sites: what is read out, and the words that are known to stand there while something goes on. */
+const statusElsewhere = ({ panel }: Place): Status => {
+  const { status, words = {} } = PAGE
+  for (const [text, act] of Object.entries(words)) {
+    const found = document.evaluate(`.//span[text()="${text}"]`, panel, null, XPathResult.FIRST_ORDERED_NODE_TYPE).singleNodeValue
+    if (found instanceof Element && isShown(found)) return { act, agents: 0, over: [] }
+  }
+  const acts = status === undefined ? [] : [...panel.querySelectorAll(status)].map(one => actIn(one.textContent?.trim() ?? ''))
+
+  return { act: acts.findLast(one => one !== undefined), agents: 0, over: [] }
+}
+export const statusIn = (place: Place): Status => {
+  const { panel } = place
+  if (SITE !== 'claude') return statusElsewhere(place)
+  const line = [...panel.querySelectorAll(LINE)].at(-1)
+  const said = line?.querySelector(SAYS)?.textContent?.trim() ?? ''
   const act = actIn(said)
   if (line === undefined) return { act, agents: 0, over: [] }
   // The agents are listed under the line, if the list is open. Only the innermost elements count, and not what is only read out.
-  const words = [...(line.parentElement ?? line).querySelectorAll('*')].filter(one => one.childElementCount === 0 && one.closest(PAGE.says) === null).map(one => one.textContent?.trim() ?? '')
+  const words = [...(line.parentElement ?? line).querySelectorAll('*')].filter(one => one.childElementCount === 0 && one.closest(SAYS) === null).map(one => one.textContent?.trim() ?? '')
   const count = Math.max(0, ...[said, ...words].map(one => Number(AGENTS.exec(one)?.[1] ?? 0)))
   // The line itself says so as well.
   const listed = words.filter(one => AGENT.test(one)).length - 1
@@ -101,7 +110,7 @@ const TYPED = '[contenteditable="true"], textarea'
 const WORKING = /^Working\s*·?\s*(\d+)$/
 /** How many threads a project's page itself lists as at work, for when nothing else tells. An open thread has a critter of its own. */
 export const threadsAtWork = (): number => {
-  if (!/\/project\//.test(location.pathname) || /\bcmsg_/.test(location.href)) return 0
+  if (SITE !== 'claude' || !/\/project\//.test(location.pathname) || /\bcmsg_/.test(location.href)) return 0
   const found = document.evaluate('//body//text()[starts-with(normalize-space(), "Working")]', document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE)
   for (let i = 0; i < found.snapshotLength; i++) {
     // The number may be in an element of its own, next to the word or a little further out. What someone wrote is no heading.
@@ -126,7 +135,7 @@ export const writingWatch = (): ((place: Place, now: number) => boolean) => {
   let grewAt = Number.NEGATIVE_INFINITY
 
   return ({ box, panel }, now) => {
-    if (panel.querySelector(PAGE.writing) !== null) return true
+    if (PAGE.writing !== undefined && panel.querySelector(PAGE.writing) !== null) return true
     // What someone types is not Claude's, in whichever message box.
     const typed = [...panel.querySelectorAll(TYPED)].filter(one => !box.contains(one)).reduce((sum, one) => sum + (one.textContent?.length ?? 0), 0)
     const length = (panel.textContent?.length ?? 0) - (box.textContent?.length ?? 0) - typed

@@ -1,10 +1,10 @@
 {
   "name": "busy-critters",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "A small animal on the claude.ai message box that acts out what Claude is doing.",
+  "description": "A small animal on the message box of claude.ai and other AI sites that acts out what the AI is doing.",
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p .",
@@ -12,7 +12,7 @@
     "test:unit": "node --test \"test/unit/*.test.mjs\"",
     "coverage": "npm run build && node --test --experimental-test-coverage --test-coverage-include=\"dist-dev/testing.mjs\" --test-coverage-include=\"scripts/**\" \"test/unit/*.test.mjs\"",
     "test:e2e": "npm run build && npm run test:chromium && npm run test:firefox",
-    "test:chromium": "node --test test/e2e/chromium.test.mjs",
+    "test:chromium": "node --test test/e2e/chromium.test.mjs test/e2e/sites.test.mjs",
     "test:firefox": "node --test --test-concurrency=1 test/e2e/firefox.test.mjs test/e2e/android.test.mjs",
     "test:android": "ANDROID=org.mozilla.firefox node --test --test-force-exit test/e2e/android.test.mjs",
     "lint:firefox": "npx --yes web-ext@10.10.0 lint --source-dir dist/firefox",
