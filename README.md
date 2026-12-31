@@ -38,6 +38,8 @@
 | Runs out of usage | Puts on a nightcap and has cocoa |
 | Waits for you | Does one of 24 small idles, then falls asleep |
 
+Right-click your critter, or hold a finger on it, to give it an outfit. In the settings you can mix hats, clothes and accessories.
+
 It follows ordinary chats, project chats and their threads, and Claude Code on the web. With a thread open beside a project's chat, each message box has a critter of its own.
 
 Click or tap your critter and it waves.
@@ -170,6 +172,8 @@ This repository is a layer on busy-clawd, not a copy of it. The build gets busy-
 | `src/brain.ts` | Changes events into actions |
 | `src/pet.ts` | Draws on a canvas and keeps time |
 | `src/content.ts` | Finds the message box and puts the critter on it |
+| `src/outfits.ts` | The outfits, and the single pieces to mix |
+| `src/menu.ts` | The menu that a right click on the critter opens |
 | `src/popup.ts` | The settings |
 | `scripts/targets.mjs` | What is different for each browser |
 

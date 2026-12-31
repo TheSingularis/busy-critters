@@ -1,13 +1,17 @@
 # Changelog
 
-## 0.3.5
+## 0.3.6
 
 - Beta: your critter can also live on ChatGPT, Gemini, Grok (with Grok Bot) and your own Open WebUI. All of it is unofficial, and off until you turn it on under "Other AI sites" in the settings. Your browser asks you about each site
 - It knows less there than on claude.ai. On Open WebUI and Grok it follows the steps of an answer. On ChatGPT and Gemini it only goes by what the page shows, so mostly thinking, writing and done
+
+## 0.3.5
+
 - If your browser doesn't let Busy Critters onto claude.ai, the settings now say so, and have a button to allow it
 - The settings tell you when an open claude.ai tab needs a reload before your critter can appear
 - The icon is now the black cat's face
 - Your critter has a new body. The cats, the dog and the rabbit sit when there is nothing to do and turn to the screen to work, the owl and the penguin are round with folded wings, and the helpers have two feet
+- Outfits. Right-click your critter, or hold a finger on it, for a ready-made one, or mix 45 hats, 38 clothes and 27 accessories in the settings. The helpers wear the same
 
 ## 0.3.4
 

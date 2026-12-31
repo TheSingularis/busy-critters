@@ -10,11 +10,26 @@
   fieldset { border: 0; margin: 6px 0 0; padding: 0 }
   legend { padding: 0 0 6px }
   #characters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px }
-  #characters label { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 2px 6px; border: 2px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 8px; font-size: 12px; cursor: pointer }
-  #characters label:has(:checked) { border-color: AccentColor; font-weight: 600 }
-  #characters label:has(:focus-visible) { outline: 2px solid currentColor; outline-offset: 1px }
-  #characters input { position: absolute; opacity: 0; pointer-events: none }
+  #characters label, #pieces label { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 2px 6px; border: 2px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 8px; font-size: 12px; cursor: pointer }
+  #characters label:has(:checked), #pieces label:has(:checked) { border-color: AccentColor; font-weight: 600 }
+  #characters label:has(:focus-visible), #pieces label:has(:focus-visible) { outline: 2px solid currentColor; outline-offset: 1px }
+  #characters input, #pieces input { position: absolute; opacity: 0; pointer-events: none }
   canvas { display: block; width: 88px; max-width: 100%; aspect-ratio: 11 / 8; image-rendering: pixelated }
+  .choice { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 2px; border-radius: 9px; background: color-mix(in srgb, currentColor 10%, transparent) }
+  .choice label { display: flex; align-items: center; justify-content: center; min-height: 30px; border-radius: 7px; font-size: 13px; cursor: pointer }
+  .choice label:has(:checked) { background: Canvas; font-weight: 600; box-shadow: 0 1px 2px #0003 }
+  .choice input { position: absolute; opacity: 0; pointer-events: none }
+  .choice label:has(:focus-visible) { outline: 2px solid currentColor; outline-offset: 1px }
+  [hidden] { display: none !important }
+  #critter { margin-top: 8px }
+  #worn { position: sticky; top: 0; z-index: 1; margin: 0 -14px; padding: 8px 14px 10px; background: Canvas }
+  #now { display: flex; align-items: center; gap: 10px; margin-bottom: 8px }
+  #now canvas { flex: none; width: 88px; height: 80px; aspect-ratio: auto }
+  #now div { display: grid; flex: 1; gap: 6px }
+  #now button { font: inherit; min-height: 32px }
+  #pieces { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 0 }
+  #pieces label { text-align: center }
+  #pieces canvas { aspect-ratio: auto }
   .notice { margin: 0 0 10px; padding: 10px; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 8px }
   .notice[hidden] { display: none }
   .notice p { margin: 0 }
@@ -37,6 +52,8 @@
     details p, #own { font-size: 14px }
     #address { font-size: 16px; min-height: 48px }
     #others input { width: 24px; height: 24px }
+    .choice label { min-height: 44px }
+    #now button { min-height: 44px }
     #on { width: 24px; height: 24px }
     footer { font-size: 14px }
     footer nav { gap: 0; margin-right: -8px }
@@ -45,6 +62,8 @@
 </style>
 <div class="notice" id="access" hidden><p>Your critter can't appear until you allow Busy Critters on claude.ai.</p><button id="allow">Allow on claude.ai</button></div>
 <div class="notice" id="reload" role="status" hidden><p>Reload your open <span></span> tabs to see your critter.</p></div>
+<div class="choice" id="views" role="radiogroup" aria-label="Settings for"><label><input type="radio" name="view" value="critter" checked>Critter</label><label><input type="radio" name="view" value="outfit">Outfit</label></div>
+<div id="critter">
 <label class="row">Show my critter <input type="checkbox" id="on"></label>
 <label class="row">Size <select id="size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
 <fieldset><legend>Character</legend><div id="characters"></div></fieldset>
@@ -54,6 +73,14 @@
 <label id="own">Address of your Open WebUI <input type="text" id="address" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.168.1.10:3000"></label>
 <p id="wrong" role="alert" hidden>Type the address of your Open WebUI first.</p>
 </details>
+</div>
+<div id="outfit" hidden>
+<div id="worn">
+<div id="now"><canvas></canvas><div><button id="surprise">Surprise me</button><button id="remove">Remove</button></div></div>
+<div class="choice" id="kinds" role="radiogroup" aria-label="Kind"><label><input type="radio" name="kind" value="outfits" checked>Outfits</label><label><input type="radio" name="kind" value="hat">Hats</label><label><input type="radio" name="kind" value="clothes">Clothes</label><label><input type="radio" name="kind" value="accessory">Extras</label></div>
+</div>
+<div id="pieces" role="radiogroup" aria-label="Outfits"></div>
+</div>
 <footer><span id="version"></span><nav><a href="https://github.com/TheSingularis/busy-critters" target="_blank" rel="noopener noreferrer">GitHub</a><a href="https://ko-fi.com/thesingularis" target="_blank" rel="noopener noreferrer">Ko-fi</a></nav></footer>
 <script src="popup.js"></script>
 </html>

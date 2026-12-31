@@ -68,6 +68,31 @@ describe('in Firefox', { timeout: 120_000 }, () => {
     await driver.get(server.url)
     assert.equal(await until(act, now => now === 'idle'), 'idle')
   })
+  test('a right click on him opens the outfits, and the one that is picked is kept', async () => {
+    const menu = () => driver.executeScript("const one = document.querySelector('busy-critters[data-menu]')?.getBoundingClientRect(); return one ? { x: one.x, y: one.y } : null")
+    const move = (x, y) => driver.actions({ async: true }).move({ x: Math.round(x), y: Math.round(y), duration: 0 })
+    const at = await until(async () => {
+      const [x, y] = await driver.executeScript("const { right, bottom } = document.querySelector('busy-critters').getBoundingClientRect(); return [right - 102, bottom - 18]")
+      await move(x - 1, y).perform()
+      // A click that misses him, as he is down behind the box, takes the cursor away.
+      await driver.executeScript("document.querySelector('[data-testid=\"chat-input\"]').focus()")
+      await move(x, y).contextClick().perform()
+      return menu()
+    }, Boolean)
+    assert.ok(at)
+    // The first of them, the chef.
+    await move(at.x + 40, at.y + 40).click().perform()
+    assert.equal(await until(menu, now => now === null), null)
+    assert.equal(await driver.executeScript('return document.activeElement.dataset.testid'), 'chat-input')
+    const page = await driver.getWindowHandle()
+    await driver.switchTo().newWindow('tab')
+    await driver.get(POPUP)
+    await driver.executeScript("document.querySelector('[name=view][value=outfit]').click()")
+    assert.equal(await driver.executeScript("return document.querySelector('#pieces :checked')?.value"), 'Chef')
+    await driver.findElement(By.id('remove')).click()
+    await driver.close()
+    await driver.switchTo().window(page)
+  })
   // Firefox stops the extension's own script at once, so that one can't clean up. It also starts a new version in open tabs.
   const count = () => driver.executeScript("return document.querySelectorAll('busy-critters').length")
   const starts = async () => {

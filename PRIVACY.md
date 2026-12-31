@@ -35,6 +35,7 @@ ChatGPT, Gemini, Grok and Open WebUI are off until you turn them on. Your browse
 It stores these settings in your browser's own extension storage:
 
 - the character that you picked
+- the outfit that you picked
 - the size
 - whether the character is shown
 - which other sites you turned on, and the address of your Open WebUI if you typed one

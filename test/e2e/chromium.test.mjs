@@ -5,7 +5,7 @@ import { after, before, describe, test } from 'node:test'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { ROOT, VERSION } from '../../scripts/lib.mjs'
-import { CHARACTERS } from '../../dist-dev/testing.mjs'
+import { CHARACTERS, OUTFITS, PIECES } from '../../dist-dev/testing.mjs'
 import { read } from '../png.mjs'
 import { ACTS, serve, THREAD_ACTS, until, wait, WHOLE } from './server.mjs'
 
@@ -167,7 +167,7 @@ describe('in Chromium', { timeout: 120_000 }, () => {
     await settings(async popup => {
       assert.deepEqual(await popup.locator('#characters label').allInnerTexts(), CHARACTERS.map(({ name }) => name))
       assert.equal(await popup.locator('input[value="tabby"]').isChecked(), true)
-      const pictures = await popup.evaluate(() => [...document.querySelectorAll('canvas')].map(canvas => canvas.toDataURL()))
+      const pictures = await popup.evaluate(() => [...document.querySelectorAll('#characters canvas')].map(canvas => canvas.toDataURL()))
       assert.equal(new Set(pictures).size, CHARACTERS.length)
     })
   })
@@ -212,6 +212,93 @@ describe('in Chromium', { timeout: 120_000 }, () => {
       assert.equal(await shown(popup), '')
     })
     await extensions.close()
+  })
+  const kept = () => settings(popup => popup.evaluate(async () => (await chrome.storage.local.get('outfit')).outfit))
+  const menus = () => page.locator('busy-critters[data-menu]').count()
+  /** Where he is, for the mouse: the middle of his head. */
+  const onHim = async () => {
+    const { right, bottom } = await place()
+    const each = await page.evaluate(() => Math.max(1, Math.round(1.5 * devicePixelRatio)) / devicePixelRatio)
+    return [right - (96 - 28) * each, bottom - 12 * each]
+  }
+  /** The menu is out of the page's reach, and the tests' too, so its buttons are clicked by where they are. */
+  const openMenu = async () => {
+    // He may be down behind the box to change, and then there is nothing of him to click.
+    const isOpen = await until(async () => {
+      const [x, y] = await onHim()
+      await page.mouse.move(x + Math.random(), y)
+      if (await page.evaluate(() => document.querySelector('busy-critters').style.pointerEvents) !== 'auto') return false
+      await page.mouse.click(x, y, { button: 'right' })
+      return await menus() === 1
+    }, Boolean)
+    assert.equal(isOpen, true)
+    return page.locator('busy-critters[data-menu]').boundingBox()
+  }
+  test('the settings dress him: a whole outfit, then with another hat, and off with it', async () => {
+    await settings(async popup => {
+      const pick = name => popup.locator('#pieces label').filter({ has: popup.getByText(name, { exact: true }) }).click()
+      const isOn = name => popup.getByRole('radio', { name, exact: true }).isChecked()
+      await popup.getByText('Outfit', { exact: true }).click()
+      assert.deepEqual(await popup.locator('#pieces label').allInnerTexts(), OUTFITS.map(({ name }) => name))
+      assert.equal(await popup.locator('#remove').isDisabled(), true)
+      await pick('Superhero')
+      assert.equal(await isOn('Superhero'), true)
+      await popup.getByText('Hats', { exact: true }).click()
+      assert.deepEqual(await popup.locator('#pieces label').allInnerTexts(), ['None', ...PIECES.hat.map(({ name }) => name)])
+      assert.equal(await isOn('None'), true)
+      await pick('Top hat')
+      await popup.getByText('Extras', { exact: true }).click()
+      assert.equal(await isOn('Hero mask'), true)
+      await pick('None')
+    })
+    assert.deepEqual(await kept(), { hat: 'top', clothes: 'hero' })
+    // His cape.
+    assert.equal(await until(isThere('#c8323c'), Boolean), true)
+    await page.reload()
+    await until(place, found => found !== null)
+    assert.equal(await until(isThere('#c8323c'), Boolean), true)
+    await settings(async popup => {
+      await popup.getByText('Outfit', { exact: true }).click()
+      await popup.locator('#remove').click()
+      assert.equal(await popup.locator('#remove').isDisabled(), true)
+    })
+    assert.deepEqual(await kept(), {})
+    assert.equal(await until(isThere('#c8323c'), now => !now), false)
+  })
+  test('a right click on him opens the outfits, and one beside him does not', async () => {
+    await page.mouse.click(300, 60, { button: 'right' })
+    assert.equal(await menus(), 0)
+    await page.locator('[data-testid="chat-input"]').focus()
+    const { x, y, width, height } = await openMenu()
+    assert.ok(x >= 0 && y >= 0 && x + width <= 900 && y + height <= 500, JSON.stringify({ x, y, width, height }))
+    // The first of them, the chef.
+    await page.mouse.click(x + 40, y + 40)
+    assert.equal(await until(menus, now => now === 0), 0)
+    assert.deepEqual(await kept(), OUTFITS[0].look)
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.testid), 'chat-input')
+  })
+  test('the menu can surprise, and takes everything off', async () => {
+    const at = async across => {
+      const { x, y, width, height } = await openMenu()
+      await page.mouse.click(x + width * across, y + height - 45)
+      assert.equal(await until(menus, now => now === 0), 0)
+      return kept()
+    }
+    const look = await at(0.25)
+    assert.ok(look.hat && look.clothes, JSON.stringify(look))
+    assert.deepEqual(await at(0.75), {})
+  })
+  test('the menu goes on Escape, which the page does not hear, and on a click beside it', async () => {
+    await page.evaluate(() => { window.keys = []; document.addEventListener('keydown', ({ key }) => keys.push(key)) })
+    await openMenu()
+    await page.keyboard.press('Escape')
+    assert.equal(await menus(), 0)
+    await page.keyboard.press('Escape')
+    assert.deepEqual(await page.evaluate(() => keys), ['Escape'])
+    await openMenu()
+    await page.mouse.click(10, 10)
+    assert.equal(await menus(), 0)
+    assert.deepEqual(await kept(), {})
   })
   test('the size', async () => {
     const tall = async () => { const { top, bottom } = await place(); return bottom - top }
