@@ -4,6 +4,7 @@ import { become, DEFAULT } from './characters'
 import { Critter } from './critter'
 import type { Settings } from './critter'
 import { answer, BACK, clear, HERE, NEWS } from './life'
+import { closeMenu, isOnMenu } from './menu'
 import type { News } from './news'
 import { draftIn, places, statusIn, stopIn, threadsAtWork, writingWatch } from './page'
 
@@ -20,6 +21,7 @@ const { signal } = life
 const isGone = (): boolean => {
   if (!signal.aborted && chrome.runtime?.id === undefined) {
     life.abort()
+    closeMenu()
     for (const one of [first, second]) {
       one.hide()
       one.host.remove()
@@ -40,12 +42,20 @@ window.addEventListener('message', ({ source, origin, data }) => {
   ;(news.isBeside === true ? beside : chat).hear(news)
 }, { signal })
 const isFinger = ({ pointerType }: PointerEvent): boolean => pointerType === 'touch'
-window.addEventListener('pointermove', event => { if (!isFinger(event)) [first, second].forEach(one => one.point(event.clientX, event.clientY)) }, { passive: true, signal })
-window.addEventListener('pointerdown', event => { if (isFinger(event)) [first, second].forEach(one => one.touch(event)) }, { capture: true, signal })
+window.addEventListener('pointermove', event => [first, second].forEach(one => (isFinger(event) ? one.slide(event) : one.point(event.clientX, event.clientY))), { passive: true, signal })
+window.addEventListener('pointerdown', event => {
+  if (!isFinger(event) || isOnMenu(event)) return
+  closeMenu()
+  ;[first, second].forEach(one => one.touch(event))
+}, { capture: true, signal })
 for (const over of ['pointerup', 'pointercancel'] as const) window.addEventListener(over, event => { if (isFinger(event)) [first, second].forEach(one => one.lift()) }, { capture: true, signal })
 chrome.storage.onChanged.addListener(changes => {
   if (changes.on !== undefined) settings.on = changes.on.newValue !== false
   if (changes.size !== undefined) settings.size = String(changes.size.newValue)
+  if (changes.outfit !== undefined) {
+    settings.outfit = changes.outfit.newValue
+    ;[first, second].forEach(one => one.wear(settings.outfit))
+  }
   if (changes.character !== undefined) {
     become(changes.character.newValue)
     ;[first, second].forEach(one => one.redraw())
@@ -82,7 +92,7 @@ const look = (): void => {
 
 clear()
 answer(signal)
-void chrome.storage.local.get(['on', 'size', 'character', 'arrival']).then(kept => {
+void chrome.storage.local.get(['on', 'size', 'character', 'outfit', 'arrival']).then(kept => {
   Object.assign(settings, kept)
   become(settings.character)
   const looking = setInterval(() => (isGone() ? clearInterval(looking) : look()), 400)

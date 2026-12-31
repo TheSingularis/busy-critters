@@ -20,9 +20,15 @@ export const open = async ({ android, args = [], prefs = {} }) => {
   const server = await serve()
   const dir = mkdtempSync(join(tmpdir(), 'busy-critters-'))
   const close = async driver => {
-    await driver?.quit()
-    server.close()
-    rmSync(dir, { recursive: true, force: true })
+    try {
+      await driver?.quit()
+    } catch (error) {
+      // On Android, Firefox can be gone before its answer to this has come. It was only told to go.
+      if (!android || !error.message.includes('Failed to decode response from marionette')) throw error
+    } finally {
+      server.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
   }
   try {
     const from = join(ROOT, 'dist/firefox')

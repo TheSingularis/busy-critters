@@ -12,7 +12,7 @@ const overlay = {
   name: 'overlay',
   setup(on) {
     // Upstream modules that ask for these get ours. Our own files get the real ones.
-    on.onResolve({ filter: /^\.\/(pixels|wardrobe)$/ }, ({ path, importer }) => (importer.startsWith(hooks) ? { path: join(ROOT, path === './pixels' ? 'src/skin.ts' : 'src/wardrobe.ts') } : undefined))
+    on.onResolve({ filter: /^\.\/(pixels|wardrobe|minis)$/ }, ({ path, importer }) => (importer.startsWith(hooks) ? { path: join(ROOT, path === './pixels' ? 'src/skin.ts' : `src/${path.slice(2)}.ts`) } : undefined))
     on.onResolve({ filter: /^upstream\// }, ({ path }) => ({ path: join(hooks, `${path.slice(9)}.ts`) }))
   },
 }

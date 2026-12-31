@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 28 December 2026
+Last updated: 29 December 2026
 
 Busy Critters does not collect, store, sell or share any personal data. It makes no network requests of its own.
 
@@ -27,6 +27,7 @@ The page's console has a command, `busyCritters()`, for reports of problems. It 
 It stores these settings in your browser's own extension storage:
 
 - the character that you picked
+- the outfit that you picked
 - the size
 - whether the character is shown
 - which entrance was used last

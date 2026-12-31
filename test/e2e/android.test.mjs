@@ -55,8 +55,11 @@ before(async () => {
 })
 after(() => browser?.close())
 
-/** The window that gets the taps and the keyboard. A new emulator can put its home screen over Firefox, and WebDriver doesn't notice. */
-const front = () => adb('shell', 'dumpsys', 'window').match(/mCurrentFocus.*/)?.[0] ?? ''
+/**
+ * The windows that get the taps and the keyboard, one for each display. The emulator can have a second display with a home screen
+ * of its own, and list that first. On the first, its home screen can also come up over Firefox, and WebDriver doesn't notice.
+ */
+const front = () => (adb('shell', 'dumpsys', 'window').match(/mCurrentFocus.*/g) ?? []).join(' ')
 const isFront = () => front().includes(`${android}/`)
 const toFront = async when => {
   if (await until(isFront, Boolean, 2000)) return
@@ -149,6 +152,19 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
     await wait(700)
     assert.equal(await run("return document.querySelector('busy-critters').style.pointerEvents"), 'none')
   })
+  test('a finger that stays on him opens the outfits, and a tap picks one', async () => {
+    const menu = () => run("const one = document.querySelector('busy-critters[data-menu]')?.getBoundingClientRect(); return one ? { x: one.x, y: one.y, right: one.right, bottom: one.bottom } : null")
+    const [x, y] = (await him()).map(Math.round)
+    await touch([{ type: 'pointerMove', duration: 0, x, y }, { type: 'pointerDown', button: 0 }, { type: 'pause', duration: 1500 }, { type: 'pointerUp', button: 0 }])
+    const at = await until(menu, Boolean, 3000)
+    assert.ok(at !== null && at.x >= 0 && at.y >= 0 && at.right <= await run('return innerWidth'), JSON.stringify(at))
+    const [before, taps] = [await look(), await run('return taps')]
+    // The first of them, the chef.
+    await tap(at.x + 40, at.y + 40)
+    assert.equal(await until(menu, now => now === null, 3000), null)
+    assert.notEqual(await until(look, now => now !== before, 2500), before)
+    assert.equal(await run('return taps'), taps)
+  })
   if (android) for (const [query, how] of [['', 'lies over the page'], ['?resizes', 'makes the page smaller']]) test(`with the keyboard up he is on the message box, when it ${how}`, async () => {
     const isUp = () => /mInputShown=true/.test(adb('shell', 'dumpsys', 'input_method'))
     // It may be on its way out already, from the test before. The key would then leave Firefox instead.
@@ -174,11 +190,12 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
     }
     assert.equal(await until(press, Boolean, 20_000), true, `the keyboard is there. In front: ${front()}`)
     await wait(1500)
-    const seen = await until(place, isOn)
-    assert.ok(isOn(seen), JSON.stringify(seen))
-    // He can be seen: above the keyboard, and not over the top of what is left of the page.
-    const view = await run('const { offsetTop, height } = visualViewport; return { offsetTop, height }')
-    assert.ok(seen.bottom <= view.offsetTop + view.height && seen.bottom > view.offsetTop, JSON.stringify([seen, view]))
+    // He can be seen: above the keyboard, and not over the top of what is left of the page. Firefox moves the page up to the
+    // message box by itself, and on a busy emulator only a while after the keyboard is there.
+    const both = async () => [await place(), await run('const { offsetTop, height } = visualViewport; return { offsetTop, height }')]
+    const isSeen = ([him, view]) => isOn(him) && him.bottom <= view.offsetTop + view.height && him.bottom > view.offsetTop
+    const seen = await until(both, isSeen, 10_000)
+    assert.ok(isSeen(seen), JSON.stringify(seen))
     assert.equal(await away(), false)
     await wait(1000)
     assert.ok(isOn(await until(place, isOn)))
@@ -218,12 +235,20 @@ describe(android ? `in Firefox for Android (${android})` : 'at the size of a pho
     await driver.get(POPUP)
     assert.equal(await until(() => run("return document.querySelectorAll('#characters label').length"), now => now === CHARACTERS.length), CHARACTERS.length)
     if (!android) await resize(320, HEIGHT)
-    const { over, low, wide } = await run(`
-      const all = [...document.querySelectorAll('label, footer a')].map(one => one.getBoundingClientRect())
-      return { over: document.documentElement.scrollWidth - document.documentElement.clientWidth, low: Math.min(...all.map(one => one.height)), wide: Math.max(...all.map(one => one.right)) }`)
-    assert.equal(over, 0)
-    assert.ok(wide <= await run('return innerWidth'))
-    assert.ok(low >= 44, `the lowest thing to tap is ${low} pixels high`)
+    const fits = async () => {
+      const { over, low, wide } = await run(`
+        const all = [...document.querySelectorAll('label, button, footer a')].map(one => one.getBoundingClientRect()).filter(({ width }) => width > 0)
+        return { over: document.documentElement.scrollWidth - document.documentElement.clientWidth, low: Math.min(...all.map(one => one.height)), wide: Math.max(...all.map(one => one.right)) }`)
+      assert.equal(over, 0)
+      assert.ok(wide <= await run('return innerWidth'))
+      assert.ok(low >= 44, `the lowest thing to tap is ${low} pixels high`)
+    }
+    await fits()
+    for (const value of ['outfit', 'hat']) {
+      await run(`document.querySelector('input[value="${value}"]').click()`)
+      await fits()
+    }
+    await run(`document.querySelector('input[value="critter"]').click()`)
     const spot = await run(`const one = document.querySelector('label:has(input[value="owl"])'); one.scrollIntoView({ block: 'center' }); const { left, top, width, height } = one.getBoundingClientRect(); return [left + width / 2, top + height / 2]`)
     await tap(...spot)
     assert.equal(await until(() => run(`return document.querySelector('input[value="owl"]').checked`), Boolean), true)

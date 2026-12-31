@@ -7,6 +7,7 @@ import type { Live } from 'upstream/motion'
 import { deliver } from 'upstream/post'
 import { frame, HEIGHT, HELPER_WIDTH, JUMP, PER_COLUMN, PER_ROW, WIDTH } from 'upstream/scenes'
 import type { Part } from 'upstream/scenes'
+import { crewIn } from './outfits'
 import { pickAnother } from './pastimes'
 import { inkOf } from './skin'
 
@@ -41,13 +42,17 @@ export class Pet {
   private timer: ReturnType<typeof setInterval> | undefined
   private still = matchMedia('(prefers-reduced-motion: reduce)')
 
-  constructor(doing: Doing, lastArrival: unknown, arrived: (which: number) => void) {
+  constructor(doing: Doing, outfit: unknown, lastArrival: unknown, arrived: (which: number) => void) {
     const which = nextArrival(lastArrival)
     arrived(which)
-    this.live = begin(doing, undefined, which)
+    this.live = begin(doing, crewIn(outfit), which)
   }
   hear(doing: Doing): void {
     hear(this.live, doing)
+  }
+  /** He goes down to change, and so do his helpers. */
+  wear(outfit: unknown): void {
+    this.live.wants = crewIn(outfit)
   }
   /** Fits him into so many CSS pixels, at about `size` CSS pixels to one of his. */
   fit(across: number, size: number): void {

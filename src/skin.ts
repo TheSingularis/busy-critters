@@ -5,6 +5,7 @@
 import * as up from 'upstream/pixels'
 import { current } from './characters'
 import type { Draw } from './characters'
+import { fit, isDrawingCloth } from './fit'
 
 export * from 'upstream/pixels'
 
@@ -20,12 +21,13 @@ const { paint, dressed } = up
 const from = (x: number, y: number): Draw => (a, b, w, h, color) => up.put(x + a, y + b, w, h, color)
 
 /** Upstream only uses this directly for small things on a screen, where the coat's colour is a highlight. */
-export const put = (x: number, y: number, w: number, h: number, color: string): void => up.put(x, y, w, h, color === CLAY ? current().accent : color)
+export const put = (x: number, y: number, w: number, h: number, color: string): void => up.put(x, y, w, h, color === CLAY && !isDrawingCloth() ? current().accent : color)
 /**
  * Upstream draws its small figures in place, as one plain rectangle each, and gives their legs the body's colour. All of
  * them are told by their size here, so that new small figures upstream become this character as well.
  */
 export const r = (x: number, y: number, w: number, h: number, color: string): void => {
+  if (isDrawingCloth()) return up.r(x, y, w, h, color)
   const { iris, lid, foot: toe, accent, rim, small, chest, isBird } = current()
   if (color === up.INK && isEye(x, y, w, h)) {
     if (h === 1) up.r(x, y, w, h, lid ?? color)
@@ -140,7 +142,7 @@ const sitting = (d: Draw, feet: readonly number[], isLeftUp: boolean, isRightUp:
   d(5, 14, 14, 6, CLAY)
   d(4, 16, 16, 4, CLAY)
   d(3, 17, 18, 3, CLAY)
-  if (up.isBack()) return
+  if (up.isBack()) return fit.chest?.(last.core, false)
   if (marks !== undefined) [16, 18].forEach((y, i) => {
     d(4 - i, y, 3, 1, marks)
     d(17 + i, y, 3, 1, marks)
@@ -150,6 +152,7 @@ const sitting = (d: Draw, feet: readonly number[], isLeftUp: boolean, isRightUp:
   if (!isLeftUp) d(7.5, 14.5, 0.5, 5.5, HAND)
   if (!isLeftUp || !isRightUp) d(11.75, 16.5, 0.5, 3.5, HAND)
   if (!isRightUp) d(16, 14.5, 0.5, 5.5, HAND)
+  fit.chest?.(last.core, false)
   ;[3, 17].forEach(x => d(x, 19, 4, 1, paw))
   ;[isLeftUp, isRightUp].forEach((isUp, i) => {
     if (isUp) return
@@ -169,8 +172,13 @@ const standing = (d: Draw, rows: Rows, feet: readonly number[]): void => {
       if (color !== undefined) d(index - 2, CHIN + j - (isFoot && lift[ink as 'p' | 'q'] >= 1 ? 1 : 0), length, 1, color)
     }
   })
-  if (up.isBack()) return
+  if (up.isBack()) return fit.chest?.(last.core, true)
   spots?.stands.forEach(([x, y, w, h, color]) => d(x, y, w, h, color))
+  if (fit.chest !== undefined) {
+    fit.chest(last.core, true)
+    // The paw of the arm that hangs is in front of what he has on.
+    if (rows === UP && fit.isWide !== true) [[11, 16, 4], [10, 17, 3]].forEach(([x = 0, y = 0, w = 0]) => d(x, y, w, 1, paw))
+  }
   toes(d, rows === REACHING ? 11.5 : 9.5, CHIN + 7.5 - (lift.p >= 1 ? 1 : 0))
 }
 /** All of him under his chin. His neck reaches up to his head if that is `by` higher than when he is at rest. */
@@ -200,6 +208,7 @@ const shape = ([x, y]: readonly [number, number], core: readonly [number, number
     under(d)
   } else {
     behind?.((a, b, w, down, color) => from(...core)(a + 3, b, w, down, color), 18)
+    fit.back?.(core, last.isUp)
     arms?.()
     under(from(...core))
     // Ears at the very sides go straight down into his cheeks.
@@ -222,6 +231,13 @@ const drawArm = ({ x, y, isRight }: Arm, into: number, down: number, hasPaw = tr
   const { length } = paint.parts
   if (hasPaw) up.r(left + (isRight ? 1 : 0), top + 3, 4, 2, paw)
   if (rim !== undefined) [top - 0.5, top + (hasPaw ? 5 : 4)].forEach(y => up.put(left + (isRight ? 1 - more : 0), y, 4 + more, 0.5, rim))
+  if (fit.sleeve !== undefined) {
+    const [color, cuff] = fit.sleeve
+    const [a, w] = [left - (isRight ? more : 0), 5 + more]
+    if (color === up.PAPER) up.put(a - 0.5, top - 0.5, w + 1, 4, up.LINE)
+    up.put(a, top, w, 3, color)
+    if (cuff !== color) up.put(isRight ? left + 1 : left, top + 2, 4, 1, cuff)
+  }
   dressed.arm?.(left, top, isRight)
   dressed.sleeve = paint.parts.length - length
 
@@ -326,9 +342,12 @@ export const stub = (x: number, y: number, isRight = false): void => void now().
 const without = (): void => {
   const { core, by, isUp } = last
   const [x, y] = paint.head
-  if (current().isBird === true) return from(x, y)(21, 9, 3, 6, CLAY)
+  if (current().isBird === true) return from(x, y)(21, 9, 3, fit.sleeve === undefined ? 6 : 1, CLAY)
   const d = from(...core)
-  up.within(core[0] - 4, y + CHIN + 0.5, core[0] + 28, core[1] + 20, () => rest(d, by, isUp, () => (isUp ? standing(d, REACHING, []) : sitting(d, [], false, true))))
+  up.within(core[0] - 4, y + CHIN + 0.5, core[0] + 28, core[1] + 20, () => {
+    rest(d, by, isUp, () => (isUp ? standing(d, REACHING, []) : sitting(d, [], false, true)))
+    fit.chin?.()
+  })
 }
 
 // ---- His face ----
@@ -342,17 +361,31 @@ const isEye = (x: number, y: number, w: number, h: number): boolean => {
   const isOne = (w === 2 && (h === 4 || h === 2)) || (w === 4 && h === 1)
   return isOne && [4, 18].some(eye => Math.abs(at - eye) <= 1) && Math.abs(y - top - (h === 4 ? 4 : 6)) <= 1
 }
+/** His nose and mouth, by the middle between his eyes, or what is left to see of them. */
+const noseAt = (x: number, y: number): void => {
+  const { noseFrom } = fit
+  if (noseFrom === undefined) current().nose(from(x, y))
+  else up.within(x - 20, y + noseFrom, x + 20, y + 20, () => current().nose(from(x, y)))
+}
 /** The nose and mouth that go with those. */
 const lateNose = (): void => {
   if (face.isDone) return
   face.isDone = true
   const [left, top] = face.at
-  up.within(left, top, left + 24, top + CHIN + 1, () => current().nose(from(left + face.turned + 12, top + 4)))
+  up.within(left, top, left + 24, top + CHIN + 1, () => noseAt(left + face.turned + 12, top + 4))
 }
 
+/** A sleeve, and its lower edge in the shade. */
+const sleeve = (): [string, string] => {
+  const [color] = fit.sleeve ?? [CLAY]
+  return [color, mix(inkOf(color), '#000000', 0.15)]
+}
+/** The thin line around an arm. A white sleeve always has one. */
+const edgeOf = (): string | undefined => current().rim ?? (fit.sleeve?.[0] === up.PAPER ? up.LINE : undefined)
 /** The arm to a paw that is so far from the left of his head, and so far under the top of it. All of it is below his chin. */
 const reach = (d: Draw, far: number, down: number): void => {
-  const { rim, body: coat, hand: dark, shade = mix(coat, dark, 0.6) } = current()
+  const { body: coat, hand: dark, shade = mix(coat, dark, 0.6) } = current()
+  const rim = edgeOf()
   const { core, by, isUp } = last
   const ahead = core[0] - paint.head[0]
   const top = CHIN + 0.5
@@ -361,7 +394,7 @@ const reach = (d: Draw, far: number, down: number): void => {
   if (rim !== undefined) arm.forEach(([x, y, w, h]) => d(x, y, w + 0.5, h + 0.5, rim))
   if (rim !== undefined) d(23, top - 0.5, far - 22, 0.5, rim)
   // The one on his far side is darker, as his far legs are.
-  const [light, low] = isUp ? [shade, mix(shade, '#000000', 0.12)] : [CLAY, shade]
+  const [light, low] = fit.sleeve !== undefined ? sleeve() : isUp ? [shade, mix(shade, '#000000', 0.12)] : [CLAY, shade]
   ;[shoulder, ...arm].forEach(([x, y, w, h]) => d(x, y, w, h, light))
   d(shoulder[0], top + shoulder[3] - 1, shoulder[2] - 1, 1, low)
   d(20, top + 2, far - 19, 1, low)
@@ -372,15 +405,17 @@ const reach = (d: Draw, far: number, down: number): void => {
     up.within(left, chin, left + 32, core[1] + 20, () => {
       if (rim !== undefined) up.drawnBy(torso).forEach(([x, y, w, h]) => x + w > core[0] + 15 && up.put(x + w, y, 0.5, h, rim))
       torso()
+      fit.chin?.()
     })
   } else d(shoulder[0], top + 0.5, 0.5, shoulder[3] - 1, HAND)
   // The shadow of his cheek.
-  d(16, CHIN, 7, 0.5, mix(coat, dark, 0.8))
+  if (fit.chin === undefined) d(16, CHIN, 7, 0.5, mix(coat, dark, 0.8))
 }
 
 /** The leg that a paw with something in it belongs to comes off the floor, and bends to where that paw is. That is behind what he holds. */
 const holds = (sits: Sitting, far: number, down: number): void => {
-  const { rim, body: coat, hand: dark, shade = mix(coat, dark, 0.6) } = current()
+  const { body: coat, hand: dark, shade = mix(coat, dark, 0.6) } = current()
+  const rim = edgeOf()
   const side = far + 2 < CHIN ? 0 : 1
   const { up: legs, arms } = sits
   // One arm is enough: the one that ends at that paw.
@@ -398,7 +433,10 @@ const holds = (sits: Sitting, far: number, down: number): void => {
   paint.drop = sits.drop
   if (!legs[side]) {
     legs[side] = true
-    up.within(core[0] - 4, paint.head[1] + CHIN + 0.5, core[0] + 28, core[1] + 20, () => rest(from(...core), by, false, () => sitting(from(...core), [], ...legs)))
+    up.within(core[0] - 4, paint.head[1] + CHIN + 0.5, core[0] + 28, core[1] + 20, () => {
+      rest(from(...core), by, false, () => sitting(from(...core), [], ...legs))
+      fit.chin?.()
+    })
   }
   const low = CHIN + 1
   const at = down + drop - sits.drop
@@ -408,8 +446,9 @@ const holds = (sits: Sitting, far: number, down: number): void => {
     const [a, b] = side === 0 ? [far + 0.5, 8] : [16, far + 3.5]
     const parts = [[a, low, b - a, 3], [far + 0.5, Math.min(low, at + 2), 3, Math.max(0, low - at)]] as const
     if (rim !== undefined) parts.forEach(([x, y, w, h]) => h > 0 && d(x - 0.5, y, w + 1, h + 0.5, rim))
-    parts.forEach(([x, y, w, h]) => h > 0 && d(x, y, w, h, CLAY))
-    d(a, low + 2, b - a, 1, shade)
+    const [light, dim] = fit.sleeve === undefined ? [CLAY, shade] : sleeve()
+    parts.forEach(([x, y, w, h]) => h > 0 && d(x, y, w, h, light))
+    d(a, low + 2, b - a, 1, dim)
   }
   paint.drop = drop
   sits.end = paint.parts.length
@@ -427,8 +466,9 @@ export const hand = (x: number, y: number): void => {
   if (isBird === true) {
     if (isOnKeys) {
       const wing = [[18, CHIN, 7, 3], [23, Math.min(CHIN - 1, down + 1), far - 21, 3]] as const
-      if (rim !== undefined) wing.forEach(([a, b, w, h]) => d(a - 0.5, b - 0.5, w + 1, h + 1, rim))
-      wing.forEach(([a, b, w, h]) => d(a, b, w, h, CLAY))
+      const edge = edgeOf()
+      if (edge !== undefined) wing.forEach(([a, b, w, h]) => d(a - 0.5, b - 0.5, w + 1, h + 1, edge))
+      wing.forEach(([a, b, w, h]) => d(a, b, w, h, fit.sleeve?.[0] ?? CLAY))
     }
 
     return up.r(x, top + down, 4, 4, HAND)
@@ -467,7 +507,7 @@ const wave = (arm: NonNullable<(typeof last)['arm']>, was: number, length: numbe
 /** How often there was a nose: an answer to a click draws the eyes from inside these, and then there is one already. */
 let noses = 0
 export const eyes = (ahead: number, high: number, look: up.Look, apart = 12): void => {
-  const { iris, lid, nose } = current()
+  const { iris, lid } = current()
   const before = noses
   const { length } = paint.parts
   const { arm } = last
@@ -484,5 +524,5 @@ export const eyes = (ahead: number, high: number, look: up.Look, apart = 12): vo
     if (isOpen && iris !== undefined) [ahead, ahead + apart].forEach(x => up.r(Math.round(x) - 1, high, 4, 4, iris))
     paint.parts.push(...drawn.map(([x, y, w, h, color]): up.Part => [x, y, w, h, isOpen || lid === undefined || color !== up.INK ? color : lid]))
   }
-  nose(from(Math.round(ahead + apart / 2) + 1, Math.round(high)))
+  noseAt(Math.round(ahead + apart / 2) + 1, Math.round(high))
 }
